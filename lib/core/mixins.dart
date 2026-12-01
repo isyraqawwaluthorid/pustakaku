@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'l10n.dart';
+
 /// Advanced Dart: mixin untuk membagikan perilaku lintas class
 /// tanpa pewarisan tunggal.
 
@@ -11,24 +13,28 @@ mixin LoggerMixin {
   }
 }
 
-/// Kumpulan validator form yang bisa di-mixin ke State/Notifier mana pun.
+/// Kumpulan validator form yang mendukung bahasa Indonesia & English.
 mixin ValidatorsMixin {
-  String? validateEmail(String? value) {
+  String? validateEmail(String? value, [AppStrings? s]) {
+    final l = s ?? AppStrings.forLang(AppLanguage.id);
     final v = value?.trim() ?? '';
-    if (v.isEmpty) return 'Email wajib diisi';
+    if (v.isEmpty) return l.emailRequired;
     if (!RegExp(r'^[\w\.\-+]+@([\w-]+\.)+[\w-]{2,}$').hasMatch(v)) {
-      return 'Format email tidak valid';
+      return l.emailInvalid;
     }
     return null;
   }
 
-  String? validatePassword(String? value) {
+  String? validatePassword(String? value, [AppStrings? s]) {
+    final l = s ?? AppStrings.forLang(AppLanguage.id);
     final v = value ?? '';
-    if (v.isEmpty) return 'Kata sandi wajib diisi';
-    if (v.length < 6) return 'Minimal 6 karakter';
+    if (v.isEmpty) return l.passwordRequired;
+    if (v.length < 6) return l.passwordMin;
     return null;
   }
 
-  String? validateRequired(String? value, {String label = 'Kolom ini'}) =>
-      (value?.trim().isEmpty ?? true) ? '$label wajib diisi' : null;
+  String? validateRequired(String? value, {String label = 'Kolom ini', AppStrings? s}) {
+    final l = s ?? AppStrings.forLang(AppLanguage.id);
+    return (value?.trim().isEmpty ?? true) ? l.fieldRequired(label) : null;
+  }
 }

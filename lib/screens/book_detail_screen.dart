@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,12 +10,14 @@ import '../models/book.dart';
 import '../models/review.dart';
 import '../providers/providers.dart';
 import '../widgets/book_cover.dart';
+import '../widgets/editorial_card.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/rating_stars.dart';
 import '../widgets/skeleton.dart';
+import 'ai_discussion_screen.dart';
 import 'reader_screen.dart';
 
-class BookDetailScreen extends ConsumerWidget {
+class BookDetailScreen extends ConsumerStatefulWidget {
   const BookDetailScreen({super.key, required this.book, this.heroTag});
 
   final Book book;
@@ -22,13 +26,52 @@ class BookDetailScreen extends ConsumerWidget {
   final String? heroTag;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<BookDetailScreen> createState() => _BookDetailScreenState();
+}
+
+class _BookDetailScreenState extends ConsumerState<BookDetailScreen> with WidgetsBindingObserver {
+  late final ReadingTrackerNotifier _tracker;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _tracker = ref.read(readingTrackerProvider.notifier);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _tracker.startSession(sourceLabel: widget.book.title);
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _tracker.commitExternalReadingIfAny();
+      _tracker.startSession(sourceLabel: widget.book.title);
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      unawaited(_tracker.stopSession(force: true));
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_tracker.stopSession());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final book = widget.book;
+    final heroTag = widget.heroTag;
     final p = context.palette;
+    final s = context.s;
+    final lang = ref.watch(languageProvider);
     final detail = ref.watch(bookDetailProvider(book.workId));
     final isFav = ref.watch(isFavoriteProvider(book.workId));
     final reviews = ref.watch(reviewsProvider(book.workId));
     final avg = ref.watch(averageRatingProvider(book.workId));
     final me = ref.watch(appUserProvider).value;
+    final isAdmin = ref.watch(isAdminProvider);
     final reviewCount = reviews.value?.length ?? 0;
     // Data dari daftar dipakai langsung; favorit lama ditanyakan ke Open Library.
     final ReadingInfo? reading = book.ebookAccess != EbookAccess.unavailable
@@ -40,7 +83,8 @@ class BookDetailScreen extends ConsumerWidget {
       final r = await ref.read(toggleFavoriteProvider)(book);
       if (!context.mounted) return;
       r.when(
-        success: (_) => context.showSnack(isFav ? 'Dihapus dari favorit' : 'Disimpan ke favorit'),
+        success: (_) =>
+            context.showSnack(isFav ? s.removedFromShelfSnack : s.savedToShelfSnack),
         failure: (m) => context.showSnack(m, error: true),
       );
     }
@@ -50,11 +94,17 @@ class BookDetailScreen extends ConsumerWidget {
         slivers: [
           SliverToBoxAdapter(
             child: Container(
-              color: p.paperDeep,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [p.paperDeep, p.paper],
+                ),
+              ),
               child: SafeArea(
                 bottom: false,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 28),
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
                   child: Column(
                     children: [
                       Row(
@@ -62,22 +112,22 @@ class BookDetailScreen extends ConsumerWidget {
                         children: [
                           _RoundButton(
                             icon: Icons.arrow_back_rounded,
-                            tooltip: 'Kembali',
+                            tooltip: s.back,
                             onTap: () => Navigator.of(context).maybePop(),
                           ),
                           _RoundButton(
                             icon: isFav ? Icons.bookmark_rounded : Icons.bookmark_outline_rounded,
-                            tooltip: isFav ? 'Hapus dari favorit' : 'Simpan ke favorit',
+                            tooltip: isFav ? s.removeFromShelf : s.saveToShelf,
                             onTap: toggleFav,
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 10),
                       BookCover.ofBook(
                         book,
                         size: CoverSize.large,
-                        width: 150,
-                        height: 225,
+                        width: 152,
+                        height: 224,
                         heroTag: heroTag ?? 'cover-${book.workId}',
                       ),
                     ],
@@ -93,24 +143,29 @@ class BookDetailScreen extends ConsumerWidget {
                 Text(book.title, style: context.text.headlineMedium, textAlign: TextAlign.center),
                 const SizedBox(height: 6),
                 Text(
-                  book.authorLabel,
+                  book.authorLabelFor(s.unknownAuthor),
                   style: context.text.bodyLarge?.copyWith(color: p.muted),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 20),
                 _StatsRow(
                   stats: [
-                    (book.firstPublishYear?.toString() ?? '-', 'Terbit'),
-                    (book.pages?.toString() ?? '-', 'Halaman'),
+                    (book.firstPublishYear?.toString() ?? '-', s.publishedLabel),
+                    (book.pages?.toString() ?? '-', s.pagesLabel),
                     (
                       avg != null ? avg.toStringAsFixed(1) : '$reviewCount',
-                      avg != null ? 'Rating · $reviewCount ulasan' : 'Ulasan',
+                      avg != null ? s.ratingReviewsLabel(reviewCount) : s.reviewsLabel,
                     ),
                   ],
                 ),
                 const SizedBox(height: 16),
                 if (reading != null && readUrl != null) ...[
-                  _ReadAction(book: book, access: reading.access, url: readUrl),
+                  _ReadAction(
+                    book: book,
+                    access: reading.access,
+                    url: readUrl,
+                    onExternalOpen: _tracker.markExternalReadingStart,
+                  ),
                   const SizedBox(height: 10),
                 ],
                 Row(
@@ -120,12 +175,12 @@ class BookDetailScreen extends ConsumerWidget {
                           ? OutlinedButton.icon(
                               onPressed: toggleFav,
                               icon: const Icon(Icons.bookmark_rounded),
-                              label: const Text('Tersimpan di rak'),
+                              label: Text(s.savedOnShelf),
                             )
                           : FilledButton.icon(
                               onPressed: toggleFav,
                               icon: const Icon(Icons.bookmark_add_outlined),
-                              label: const Text('Simpan ke Favorit'),
+                              label: Text(s.saveToShelf),
                             ),
                     ),
                     const SizedBox(width: 10),
@@ -136,11 +191,58 @@ class BookDetailScreen extends ConsumerWidget {
                         onPressed: me == null
                             ? null
                             : () => _showReviewSheet(context, ref, me.uid, me.displayName),
-                        child: const Icon(Icons.rate_review_outlined, semanticLabel: 'Tulis ulasan'),
+                        child: Icon(Icons.rate_review_outlined, semanticLabel: s.writeReviewTooltip),
                       ),
                     ),
                   ],
                 ),
+                if (!isAdmin) ...[
+                  const SizedBox(height: 12),
+                  // Tombol Pustaka AI ditempatkan inline agar tidak menutupi teks/ulasan
+                  EditorialCard(
+                    radius: 20,
+                    borderColor: p.primary.withValues(alpha: 0.25),
+                    gradient: LinearGradient(
+                      colors: [p.primarySoft, p.plumSoft],
+                    ),
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => AIDiscussionScreen(book: book)),
+                      );
+                    },
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(colors: [p.primary, p.plum]),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(Icons.auto_awesome_rounded, size: 19, color: p.onPrimary),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                s.discussWithAi,
+                                style: context.text.titleSmall?.copyWith(color: p.ink),
+                              ),
+                              Text(
+                                s.discussWithAiSub,
+                                style: TextStyle(fontSize: 12, color: p.muted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.arrow_forward_ios_rounded, size: 15, color: p.primary),
+                      ],
+                    ),
+                  ),
+                ],
                 if (reading?.access == EbookAccess.unavailable) ...[
                   const SizedBox(height: 12),
                   Row(
@@ -149,7 +251,7 @@ class BookDetailScreen extends ConsumerWidget {
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          'Belum ada e-book yang bisa dibaca untuk buku ini.',
+                          s.noEbookAvailable,
                           style: TextStyle(fontSize: 13, color: p.muted),
                         ),
                       ),
@@ -157,7 +259,7 @@ class BookDetailScreen extends ConsumerWidget {
                   ),
                 ],
                 const SizedBox(height: 28),
-                const SectionHeader('Tentang buku ini'),
+                SectionHeader(s.aboutBook),
                 const SizedBox(height: 8),
                 detail.when(
                   loading: () => const Column(
@@ -195,7 +297,7 @@ class BookDetailScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 28),
                 SectionHeader(
-                  'Ulasan pembaca',
+                  s.readerReviews,
                   trailing: avg == null
                       ? null
                       : Row(children: [
@@ -215,10 +317,10 @@ class BookDetailScreen extends ConsumerWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text('Belum ada ulasan', style: context.text.titleSmall),
+                                Text(s.noReviewsYet, style: context.text.titleSmall),
                                 const SizedBox(height: 4),
                                 Text(
-                                  'Jadilah pembaca pertama yang memberi pendapat.',
+                                  s.beFirstReviewer,
                                   style: TextStyle(color: p.muted),
                                 ),
                               ],
@@ -230,13 +332,14 @@ class BookDetailScreen extends ConsumerWidget {
                             for (final r in list)
                               _ReviewTile(
                                 review: r,
+                                timeAgoText: r.createdAt?.timeAgoFor(lang) ?? s.sendingStatus,
                                 // Authorization: pemilik ulasan ATAU admin boleh menghapus.
                                 canDelete: me != null && (me.uid == r.uid || me.isAdmin),
                                 onDelete: () async {
                                   final res = await ref.read(firestoreServiceProvider).deleteReview(r.id);
                                   if (!context.mounted) return;
                                   res.when(
-                                    success: (_) => context.showSnack('Ulasan dihapus'),
+                                    success: (_) => context.showSnack(s.reviewDeleted),
                                     failure: (m) => context.showSnack(m, error: true),
                                   );
                                 },
@@ -253,6 +356,8 @@ class BookDetailScreen extends ConsumerWidget {
   }
 
   Future<void> _showReviewSheet(BuildContext context, WidgetRef ref, String uid, String name) async {
+    final book = widget.book;
+    final s = context.s;
     var rating = 5;
     final text = TextEditingController();
     final submitted = await showModalBottomSheet<bool>(
@@ -266,7 +371,7 @@ class BookDetailScreen extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Ulas buku ini', style: ctx.text.titleLarge),
+              Text(ctx.s.reviewBookTitle, style: ctx.text.titleLarge),
               const SizedBox(height: 4),
               Text(book.title.truncate(60), style: TextStyle(color: ctx.palette.muted)),
               const SizedBox(height: 16),
@@ -283,10 +388,10 @@ class BookDetailScreen extends ConsumerWidget {
                 maxLines: 4,
                 maxLength: 500,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(hintText: 'Bagaimana pendapatmu tentang buku ini?'),
+                decoration: InputDecoration(hintText: ctx.s.reviewHint),
               ),
               const SizedBox(height: 8),
-              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Kirim ulasan')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(ctx.s.submitReview)),
             ],
           ),
         ),
@@ -297,6 +402,7 @@ class BookDetailScreen extends ConsumerWidget {
     final res = await ref.read(firestoreServiceProvider).addReview(Review(
           id: '',
           bookId: book.workId,
+          bookTitle: book.title,
           uid: uid,
           authorName: name,
           rating: rating,
@@ -304,7 +410,7 @@ class BookDetailScreen extends ConsumerWidget {
         ));
     if (!context.mounted) return;
     res.when(
-      success: (_) => context.showSnack('Terima kasih atas ulasanmu!'),
+      success: (_) => context.showSnack(s.thankYouReview),
       failure: (m) => context.showSnack(m, error: true),
     );
   }
@@ -312,14 +418,22 @@ class BookDetailScreen extends ConsumerWidget {
 
 /// Tombol baca (buku domain publik) atau pinjam (perlu akun Internet Archive).
 class _ReadAction extends StatelessWidget {
-  const _ReadAction({required this.book, required this.access, required this.url});
+  const _ReadAction({
+    required this.book,
+    required this.access,
+    required this.url,
+    required this.onExternalOpen,
+  });
+
   final Book book;
   final EbookAccess access;
   final Uri url;
+  final VoidCallback onExternalOpen;
 
   Future<void> _openExternal(BuildContext context) async {
+    onExternalOpen();
     final ok = await launchUrl(url, mode: LaunchMode.externalApplication);
-    if (!ok && context.mounted) context.showSnack('Browser tidak dapat dibuka', error: true);
+    if (!ok && context.mounted) context.showSnack(context.s.cannotOpenBrowser, error: true);
   }
 
   void _read(BuildContext context) {
@@ -336,24 +450,25 @@ class _ReadAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final s = context.s;
     final (button, caption) = switch (access) {
       EbookAccess.public => (
           FilledButton.icon(
             style: FilledButton.styleFrom(backgroundColor: p.accent, foregroundColor: p.onPrimary),
             onPressed: () => _read(context),
             icon: const Icon(Icons.auto_stories_rounded),
-            label: const Text('Baca gratis'),
+            label: Text(s.readFree),
           ),
-          'Domain publik, dibaca lewat Internet Archive',
+          s.publicDomainCaption,
         ),
       _ => (
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
             onPressed: () => _openExternal(context),
             icon: const Icon(Icons.local_library_outlined),
-            label: const Text('Pinjam di Open Library'),
+            label: Text(s.borrowOpenLibrary),
           ),
-          'Perlu akun Internet Archive untuk meminjam',
+          s.borrowCaption,
         ),
     };
     return Column(
@@ -374,16 +489,26 @@ class _RoundButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => IconButton.filled(
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Container(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        boxShadow: p.cardShadow,
+      ),
+      child: IconButton.filled(
         tooltip: tooltip,
         onPressed: onTap,
         style: IconButton.styleFrom(
-          backgroundColor: context.palette.card,
-          foregroundColor: context.palette.ink,
+          backgroundColor: p.card,
+          foregroundColor: p.ink,
+          side: BorderSide(color: p.line),
           minimumSize: const Size(44, 44),
         ),
         icon: Icon(icon),
-      );
+      ),
+    );
+  }
 }
 
 class _StatsRow extends StatelessWidget {
@@ -395,30 +520,29 @@ class _StatsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        child: IntrinsicHeight(
-          child: Row(
-            children: [
-              for (final (i, (value, label)) in stats.indexed) ...[
-                if (i > 0) VerticalDivider(color: p.line, width: 1),
-                Expanded(
-                  child: Column(
-                    children: [
-                      Text(value, style: context.text.titleLarge?.copyWith(fontSize: 19)),
-                      const SizedBox(height: 2),
-                      Text(
-                        label,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 12, color: p.muted),
-                      ),
-                    ],
-                  ),
+    return EditorialCard(
+      radius: 18,
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      child: IntrinsicHeight(
+        child: Row(
+          children: [
+            for (final (i, (value, label)) in stats.indexed) ...[
+              if (i > 0) VerticalDivider(color: p.line, width: 1),
+              Expanded(
+                child: Column(
+                  children: [
+                    Text(value, style: context.text.titleLarge?.copyWith(fontSize: 19)),
+                    const SizedBox(height: 2),
+                    Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, color: p.muted),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ],
-          ),
+          ],
         ),
       ),
     );
@@ -426,8 +550,14 @@ class _StatsRow extends StatelessWidget {
 }
 
 class _ReviewTile extends StatelessWidget {
-  const _ReviewTile({required this.review, required this.canDelete, required this.onDelete});
+  const _ReviewTile({
+    required this.review,
+    required this.timeAgoText,
+    required this.canDelete,
+    required this.onDelete,
+  });
   final Review review;
+  final String timeAgoText;
   final bool canDelete;
   final VoidCallback onDelete;
 
@@ -436,47 +566,46 @@ class _ReviewTile extends StatelessWidget {
     final p = context.palette;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 6, 14),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              CircleAvatar(
-                radius: 20,
-                backgroundColor: p.primarySoft,
-                foregroundColor: p.primary,
-                child: Text(review.authorName.initials, style: const TextStyle(fontWeight: FontWeight.w700)),
+      child: EditorialCard(
+        radius: 18,
+        padding: const EdgeInsets.fromLTRB(16, 14, 6, 14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CircleAvatar(
+              radius: 20,
+              backgroundColor: p.primarySoft,
+              foregroundColor: p.primary,
+              child: Text(review.authorName.initials, style: const TextStyle(fontWeight: FontWeight.w700)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(review.authorName, style: context.text.titleSmall),
+                  const SizedBox(height: 2),
+                  Row(children: [
+                    RatingStars(rating: review.rating.toDouble(), size: 15),
+                    const SizedBox(width: 8),
+                    Text(
+                      timeAgoText,
+                      style: TextStyle(fontSize: 12, color: p.muted),
+                    ),
+                  ]),
+                  const SizedBox(height: 8),
+                  Text(review.text),
+                ],
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(review.authorName, style: context.text.titleSmall),
-                    const SizedBox(height: 2),
-                    Row(children: [
-                      RatingStars(rating: review.rating.toDouble(), size: 15),
-                      const SizedBox(width: 8),
-                      Text(
-                        review.createdAt?.timeAgo ?? 'mengirim…',
-                        style: TextStyle(fontSize: 12, color: p.muted),
-                      ),
-                    ]),
-                    const SizedBox(height: 8),
-                    Text(review.text),
-                  ],
-                ),
+            ),
+            if (canDelete)
+              IconButton(
+                icon: const Icon(Icons.delete_outline_rounded),
+                color: p.muted,
+                tooltip: context.s.deleteReviewTooltip,
+                onPressed: onDelete,
               ),
-              if (canDelete)
-                IconButton(
-                  icon: const Icon(Icons.delete_outline_rounded),
-                  color: p.muted,
-                  tooltip: 'Hapus ulasan',
-                  onPressed: onDelete,
-                ),
-            ],
-          ),
+          ],
         ),
       ),
     );
@@ -508,7 +637,7 @@ class _ExpandableTextState extends State<_ExpandableText> {
           TextButton(
             style: TextButton.styleFrom(padding: EdgeInsets.zero),
             onPressed: () => setState(() => _expanded = !_expanded),
-            child: Text(_expanded ? 'Lebih sedikit' : 'Selengkapnya'),
+            child: Text(_expanded ? context.s.showLess : context.s.showMore),
           ),
       ],
     );

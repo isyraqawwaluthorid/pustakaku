@@ -1,29 +1,38 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../core/extensions.dart';
+import '../providers/providers.dart';
 import '../widgets/empty_state.dart';
 
-/// Membaca buku domain publik lewat pembaca Internet Archive, di dalam aplikasi.
-class ReaderScreen extends StatefulWidget {
+/// Membaca buku domain publik lewat pembaca Internet Archive, sekaligus
+/// menghitung durasi membaca aktual secara real-time saat layar aktif.
+class ReaderScreen extends ConsumerStatefulWidget {
   const ReaderScreen({super.key, required this.title, required this.url});
 
   final String title;
   final Uri url;
 
   @override
-  State<ReaderScreen> createState() => _ReaderScreenState();
+  ConsumerState<ReaderScreen> createState() => _ReaderScreenState();
 }
 
-class _ReaderScreenState extends State<ReaderScreen> {
+class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBindingObserver {
   late final WebViewController _web;
+  late final ReadingTrackerNotifier _tracker;
   int _progress = 0;
   bool _failed = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _tracker = ref.read(readingTrackerProvider.notifier);
+
     _web = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setNavigationDelegate(NavigationDelegate(
@@ -34,18 +43,47 @@ class _ReaderScreenState extends State<ReaderScreen> {
         },
       ))
       ..loadRequest(widget.url);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _tracker.startSession(sourceLabel: widget.title);
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _tracker.startSession(sourceLabel: widget.title);
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      unawaited(_tracker.stopSession(force: true));
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_tracker.stopSession());
+    super.dispose();
   }
 
   Future<void> _openInBrowser() async {
     final ok = await launchUrl(widget.url, mode: LaunchMode.externalApplication);
-    if (!ok && mounted) context.showSnack('Browser tidak dapat dibuka', error: true);
+    if (!ok && mounted) context.showSnack(context.s.cannotOpenBrowser, error: true);
+  }
+
+  String _formatClock(int totalSeconds) {
+    final m = (totalSeconds ~/ 60).toString().padLeft(2, '0');
+    final s = (totalSeconds % 60).toString().padLeft(2, '0');
+    return '$m:$s';
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
+    final s = context.s;
+    final reading = ref.watch(readingTrackerProvider);
+
     return PopScope(
       canPop: false,
-      // Tombol kembali menelusuri halaman pembaca dulu, baru keluar.
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         if (await _web.canGoBack()) {
@@ -63,13 +101,37 @@ class _ReaderScreenState extends State<ReaderScreen> {
             style: context.text.titleLarge,
           ),
           actions: [
+            Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: p.primarySoft,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.timer_outlined, size: 14, color: p.primary),
+                    const SizedBox(width: 4),
+                    Text(
+                      _formatClock(reading.secondsToday),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: p.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
             IconButton(
-              tooltip: 'Muat ulang',
+              tooltip: s.reloadTooltip,
               onPressed: _web.reload,
               icon: const Icon(Icons.refresh_rounded),
             ),
             IconButton(
-              tooltip: 'Buka di browser',
+              tooltip: s.openInBrowserTooltip,
               onPressed: _openInBrowser,
               icon: const Icon(Icons.open_in_new_rounded),
             ),
@@ -84,11 +146,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
         body: _failed
             ? EmptyState(
                 icon: Icons.wifi_off_rounded,
-                title: 'Buku gagal dimuat',
-                message: 'Periksa koneksi internet, lalu coba lagi.',
+                title: s.bookLoadFailed,
+                message: s.checkConnection,
                 action: FilledButton.tonal(
                   onPressed: _web.reload,
-                  child: const Text('Coba lagi'),
+                  child: Text(s.retry),
                 ),
               )
             : WebViewWidget(controller: _web),

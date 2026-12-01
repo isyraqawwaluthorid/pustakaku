@@ -43,7 +43,7 @@ class _SkeletonState extends State<Skeleton> with SingleTickerProviderStateMixin
   }
 }
 
-/// Kerangka beranda: carousel sampul lalu beberapa kartu.
+/// Kerangka beranda bebas overflow untuk layar sempit maupun lebar.
 class HomeSkeleton extends StatelessWidget {
   const HomeSkeleton({super.key});
 
@@ -52,50 +52,38 @@ class HomeSkeleton extends StatelessWidget {
         physics: const NeverScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
-          const Skeleton(width: 190, height: 22),
-          const SizedBox(height: 16),
-          SizedBox(
-            height: 230,
-            child: Row(
-              children: [
-                for (var i = 0; i < 3; i++) ...[
-                  const Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Skeleton(width: 118, height: 177, radius: 8),
-                      SizedBox(height: 10),
-                      Skeleton(width: 96),
-                    ],
-                  ),
-                  const SizedBox(width: 14),
-                ],
-              ],
-            ),
+          const Skeleton(height: 162, radius: 26),
+          const SizedBox(height: 18),
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: Skeleton(width: 150, height: 20),
           ),
           const SizedBox(height: 12),
-          const Skeleton(width: 150, height: 22),
-          const SizedBox(height: 16),
-          for (var i = 0; i < 3; i++) ...[
-            const Row(
-              children: [
-                Skeleton(width: 60, height: 90),
-                SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Skeleton(height: 16),
-                      SizedBox(height: 8),
-                      Skeleton(width: 120),
-                      SizedBox(height: 8),
-                      Skeleton(width: 48, height: 18),
-                    ],
-                  ),
-                ),
-              ],
+          SizedBox(
+            height: 88,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: 4,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (_, _) => const Skeleton(width: 88, height: 88, radius: 22),
             ),
-            const SizedBox(height: 16),
-          ],
+          ),
+          const SizedBox(height: 18),
+          const Skeleton(height: 148, radius: 24),
+          const SizedBox(height: 14),
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: Skeleton(width: 160, height: 20),
+          ),
+          const SizedBox(height: 14),
+          const Row(
+            children: [
+              Expanded(child: Skeleton(height: 220, radius: 20)),
+              SizedBox(width: 14),
+              Expanded(child: Skeleton(height: 220, radius: 20)),
+            ],
+          ),
         ],
       );
 }

@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/l10n.dart';
 import '../core/result.dart';
 import '../models/book.dart';
 import 'auth_provider.dart';
+import 'language_provider.dart';
 import 'service_providers.dart';
 
 /// Favorit pengguna yang sedang login (realtime dari Firestore).
@@ -23,7 +25,9 @@ final toggleFavoriteProvider =
     Provider<Future<Result<void>> Function(Book)>((ref) {
   return (book) async {
     final user = ref.read(authStateProvider).value;
-    if (user == null) return const Result.failure('Silakan login dulu.');
+    if (user == null) {
+      return Result.failure(AppStrings.forLang(ref.read(languageProvider)).loginFirst);
+    }
     return ref.read(firestoreServiceProvider).toggleFavorite(user.uid, book);
   };
 });

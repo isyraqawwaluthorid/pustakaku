@@ -23,6 +23,29 @@ final isAdminProvider = Provider<bool>(
   (ref) => ref.watch(appUserProvider).value?.isAdmin ?? false,
 );
 
+/// Target baca harian (menit) yang tersinkron ke Firestore dan langsung reaktif di UI.
+class DailyGoalNotifier extends Notifier<int?> {
+  @override
+  int? build() => null;
+
+  Future<Result<void>> updateGoal(int minutes) async {
+    final clamped = minutes.clamp(5, 180);
+    state = clamped;
+    final user = ref.read(authStateProvider).value;
+    if (user == null) return const Result.failure('Silakan login dulu.');
+    return ref.read(firestoreServiceProvider).setDailyGoal(user.uid, clamped);
+  }
+}
+
+final dailyGoalOverrideProvider =
+    NotifierProvider<DailyGoalNotifier, int?>(DailyGoalNotifier.new);
+
+final dailyGoalMinutesProvider = Provider<int>((ref) {
+  final override = ref.watch(dailyGoalOverrideProvider);
+  if (override != null) return override;
+  return ref.watch(appUserProvider).value?.dailyGoalMinutes ?? 20;
+});
+
 /// Aksi login/registrasi/reset. State-nya `AsyncValue<void>` sehingga form
 /// bisa menampilkan loading & pesan error secara deklaratif.
 class AuthController extends AsyncNotifier<void> {

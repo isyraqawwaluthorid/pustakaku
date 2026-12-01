@@ -8,6 +8,11 @@ final reviewsProvider =
   return ref.watch(firestoreServiceProvider).watchReviews(bookId);
 });
 
+/// Seluruh ulasan terbaru lintas buku untuk moderasi & statistik admin.
+final allReviewsProvider = StreamProvider<List<Review>>(
+  (ref) => ref.watch(firestoreServiceProvider).watchAllReviews(),
+);
+
 /// Rata-rata rating dihitung dari stream ulasan (provider turunan).
 final averageRatingProvider =
     Provider.autoDispose.family<double?, String>((ref, bookId) {

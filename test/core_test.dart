@@ -1,8 +1,14 @@
+import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pustakaku/core/extensions.dart';
+import 'package:pustakaku/core/l10n.dart';
 import 'package:pustakaku/core/result.dart';
 import 'package:pustakaku/models/book.dart';
+import 'package:pustakaku/models/curated_home.dart';
+import 'package:pustakaku/providers/reading_tracker_provider.dart';
 import 'package:pustakaku/services/cover_cache_manager.dart';
+import 'package:pustakaku/services/recommendation_engine.dart';
+import 'package:pustakaku/widgets/formatted_ai_text.dart';
 
 void main() {
   group('Result<T> (sealed class)', () {
@@ -135,6 +141,154 @@ void main() {
       expect(borrow.url('OL1W').toString(), 'https://openlibrary.org/works/OL1W');
       expect(none.url('OL1W'), isNull);
       expect(freeNoId.url('OL1W'), isNull);
+    });
+  });
+
+  group('RecommendationEngine & ReadingTracker', () {
+    test('pickFeaturedStory memprioritaskan buku gratis dibaca dan rating tinggi', () {
+      const books = [
+        Book(workId: 'W1', title: 'Biasa', authors: ['A'], rating: 3.5),
+        Book(
+          workId: 'W2',
+          title: 'Gratis Populer',
+          authors: ['B'],
+          rating: 4.6,
+          coverId: 123,
+          pages: 250,
+          ebookAccess: EbookAccess.public,
+        ),
+      ];
+      final pick = RecommendationEngine.pickFeaturedStory(
+        books,
+        const [],
+        now: DateTime(2026, 12, 2),
+      );
+      expect(pick.book.workId, 'W2');
+      expect(pick.factors, isNotEmpty);
+      expect(pick.reason, contains('Gratis dibaca'));
+    });
+
+    test('recommendBooks mempersonalisasi berdasarkan penulis dan subjek favorit', () {
+      const favs = [
+        Book(
+          workId: 'F1',
+          title: 'Favorit',
+          authors: ['Tere Liye'],
+          subjects: ['fiction', 'adventure'],
+        ),
+      ];
+      const candidates = [
+        Book(
+          workId: 'C1',
+          title: 'Lain',
+          authors: ['Penulis Lain'],
+          rating: 4.1,
+        ),
+        Book(
+          workId: 'C2',
+          title: 'Senada',
+          authors: ['Tere Liye'],
+          subjects: ['fiction'],
+          rating: 4.3,
+        ),
+      ];
+      final recs = RecommendationEngine.recommendBooks(candidates, favs);
+      expect(recs.first.book.workId, 'C2');
+      expect(recs.first.reason, 'Penulis favoritmu');
+    });
+
+    test('resolveDailyReading mereset detik saat berganti hari namun menjaga streak kemarin', () {
+      final today = DateTime(2026, 12, 2);
+      final sameDay = resolveDailyReading(
+        storedSeconds: 300,
+        storedDate: '2026-12-02',
+        storedStreak: 5,
+        now: today,
+      );
+      expect(sameDay.secondsToday, 300);
+      expect(sameDay.streakDays, 5);
+
+      final nextDay = resolveDailyReading(
+        storedSeconds: 600,
+        storedDate: '2026-12-01',
+        storedStreak: 5,
+        now: today,
+      );
+      expect(nextDay.secondsToday, 0);
+      expect(nextDay.streakDays, 5);
+
+      final brokenStreak = resolveDailyReading(
+        storedSeconds: 600,
+        storedDate: '2026-11-28',
+        storedStreak: 5,
+        now: today,
+      );
+      expect(brokenStreak.secondsToday, 0);
+      expect(brokenStreak.streakDays, 0);
+    });
+
+    test('parseFormattedAiSpans menghapus tanda * dan memformat bold/italic dengan rapi', () {
+      const sample = '1. **Fiksi:**\n'
+          '***Funiculi Funicula* - Toshikazu Kawaguchi**\n'
+          '* Tentang: *Cerita hangat*';
+      final spans = parseFormattedAiSpans(sample, const TextStyle(fontSize: 14));
+      final plain = spans.map((s) => s.text ?? '').join();
+      expect(plain.contains('*'), isFalse);
+      expect(plain, contains('• Tentang:'));
+      expect(spans.any((s) => s.style?.fontWeight == FontWeight.w700), isTrue);
+      expect(spans.any((s) => s.style?.fontStyle == FontStyle.italic), isTrue);
+    });
+
+    test('CuratedHome serializes featuredBook, note, and editorPicks cleanly', () {
+      const book = Book(workId: 'OL1W', title: 'Laskar Pelangi', authors: ['Andrea Hirata']);
+      const curated = CuratedHome(
+        featuredBook: book,
+        featuredNote: 'Pilihan minggu ini',
+        editorPicks: [book],
+      );
+      final restored = CuratedHome.fromMap(curated.toMap());
+      expect(restored.featuredBook?.workId, 'OL1W');
+      expect(restored.featuredNote, 'Pilihan minggu ini');
+      expect(restored.editorPicks.length, 1);
+    });
+  });
+
+  group('Localization (AppLanguage & AppStrings)', () {
+    test('AppLanguage.parse parses codes with Indonesian default', () {
+      expect(AppLanguage.parse('en'), AppLanguage.en);
+      expect(AppLanguage.parse('EN'), AppLanguage.en);
+      expect(AppLanguage.parse('id'), AppLanguage.id);
+      expect(AppLanguage.parse(null), AppLanguage.id);
+      expect(AppLanguage.parse('fr'), AppLanguage.id);
+    });
+
+    test('AppStrings switches UI copy between Indonesia and English while keeping brand names', () {
+      final id = AppStrings.forLang(AppLanguage.id);
+      final en = AppStrings.forLang(AppLanguage.en);
+
+      expect(id.navHome, 'Beranda');
+      expect(en.navHome, 'Home');
+      expect(id.navShelf, 'Rak Saya');
+      expect(en.navShelf, 'My Shelf');
+      expect(id.navAi, 'Pustaka AI');
+      expect(en.navAi, 'Pustaka AI');
+      expect(id.languageLabel, 'Bahasa');
+      expect(en.languageLabel, 'Language');
+      expect(id.adminPanelTitle, 'Panel Admin');
+      expect(en.adminPanelTitle, 'Admin Panel');
+      expect(id.categoryLabel('Fiksi'), 'Fiksi');
+      expect(en.categoryLabel('Fiksi'), 'Fiction');
+    });
+
+    test('timeAgoFor and authorLabelFor follow active language', () {
+      final past = DateTime.now().subtract(const Duration(minutes: 10));
+      expect(past.timeAgoFor(AppLanguage.id), '10 menit lalu');
+      expect(past.timeAgoFor(AppLanguage.en), '10 min ago');
+
+      const anonymous = Book(workId: 'W1', title: 'Untranslated Title', authors: []);
+      expect(anonymous.title, 'Untranslated Title');
+      expect(anonymous.authorLabelFor(AppStrings.forLang(AppLanguage.en).unknownAuthor), 'Unknown author');
+      expect(anonymous.authorLabelFor(AppStrings.forLang(AppLanguage.id).unknownAuthor), 'Penulis tidak diketahui');
     });
   });
 }
