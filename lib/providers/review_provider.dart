@@ -8,6 +8,11 @@ final reviewsProvider =
   return ref.watch(firestoreServiceProvider).watchReviews(bookId);
 });
 
+/// Semua ulasan terbaru, realtime (rating komunitas dan Panel Admin).
+final recentReviewsProvider = StreamProvider<List<Review>>((ref) {
+  return ref.watch(firestoreServiceProvider).watchRecentReviews();
+});
+
 /// Rata-rata rating dihitung dari stream ulasan (provider turunan).
 final averageRatingProvider =
     Provider.autoDispose.family<double?, String>((ref, bookId) {

@@ -6,5 +6,6 @@ export 'auth_provider.dart';
 export 'book_provider.dart';
 export 'favorites_provider.dart';
 export 'notification_provider.dart';
+export 'recommendation_provider.dart';
 export 'review_provider.dart';
 export 'service_providers.dart';

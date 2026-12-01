@@ -56,6 +56,7 @@ final class Book implements Comparable<Book> {
         'pages': pages,
         'ebookAccess': ebookAccess.name,
         'iaId': iaId,
+        'subjects': subjects,
       };
 
   factory Book.fromMap(Json map) => Book(
@@ -69,6 +70,7 @@ final class Book implements Comparable<Book> {
         ebookAccess: EbookAccess.values.asNameMap()[map['ebookAccess']] ??
             EbookAccess.unavailable,
         iaId: map['iaId'] as String?,
+        subjects: (map['subjects'] as List?)?.cast<String>() ?? const [],
       );
 
   String get authorLabel =>

@@ -86,6 +86,20 @@ final class FirestoreService {
       .snapshots()
       .map((s) => s.docs.map(Review.fromDoc).toList());
 
+  /// Ulasan milik satu pengguna (untuk profil minat rekomendasi).
+  Future<List<Review>> myReviews(String uid) async {
+    final s = await _db.collection('reviews').where('uid', isEqualTo: uid).limit(100).get();
+    return s.docs.map(Review.fromDoc).toList();
+  }
+
+  /// Ulasan terbaru dari semua pengguna (rating komunitas dan statistik admin).
+  Stream<List<Review>> watchRecentReviews({int limit = 300}) => _db
+      .collection('reviews')
+      .orderBy('createdAt', descending: true)
+      .limit(limit)
+      .snapshots()
+      .map((s) => s.docs.map(Review.fromDoc).toList());
+
   Future<Result<void>> addReview(Review review) => guard(
         () => _db.collection('reviews').add(review.toMap()),
         onError: _message,

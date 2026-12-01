@@ -3,6 +3,7 @@ import 'package:pustakaku/core/extensions.dart';
 import 'package:pustakaku/core/result.dart';
 import 'package:pustakaku/models/book.dart';
 import 'package:pustakaku/services/cover_cache_manager.dart';
+import 'package:pustakaku/services/recommender.dart';
 
 void main() {
   group('Result<T> (sealed class)', () {
@@ -135,6 +136,62 @@ void main() {
       expect(borrow.url('OL1W').toString(), 'https://openlibrary.org/works/OL1W');
       expect(none.url('OL1W'), isNull);
       expect(freeNoId.url('OL1W'), isNull);
+    });
+  });
+
+  group('Algoritma rekomendasi', () {
+    const pride = Seed(
+      workId: 'OL1W',
+      title: 'Pride and Prejudice',
+      authors: ['Jane Austen'],
+      subjects: ['Love stories', 'Courtship', 'Accessible book', 'Fiction', 'nyt:bestseller'],
+    );
+    Book book(String id, String title, String author, List<String> subjects, {double? rating}) =>
+        Book(workId: id, title: title, authors: [author], subjects: subjects, rating: rating);
+
+    test('profil mengabaikan label katalog dan subjek terlalu umum', () {
+      final p = Recommender.buildProfile([pride]);
+      expect(p.subjects.keys, unorderedEquals(['love stories', 'courtship']));
+      expect(p.authors['jane austen'], 1);
+      expect(Recommender.queries(p), contains('author:"jane austen"'));
+    });
+
+    test('buku di rak tidak direkomendasikan, penulis sama diutamakan', () {
+      final p = Recommender.buildProfile([pride]);
+      final recs = Recommender.rank(p, [
+        book('OL1W', 'Pride and Prejudice', 'Jane Austen', ['Love stories']),
+        book('OL9W', 'Pride and prejudice', 'Jane Austen', ['Courtship']),
+        book('OL2W', 'Emma', 'Jane Austen', ['Courtship']),
+        book('OL3W', 'The Notebook', 'Nicholas Sparks', ['Love stories']),
+        book('OL4W', 'Dune', 'Frank Herbert', ['Science fiction']),
+      ]);
+      expect(recs.map((r) => r.book.workId), ['OL2W', 'OL3W']);
+      expect(recs.first.reason, 'Penulis sama dengan Pride and Prejudice');
+      expect(recs.last.reason, 'Karena kamu menyukai Pride and Prejudice');
+    });
+
+    test('paling banyak dua buku per penulis', () {
+      final p = Recommender.buildProfile([pride]);
+      final recs = Recommender.rank(p, [
+        for (var i = 0; i < 5; i++) book('A$i', 'Austen $i', 'Jane Austen', ['Courtship']),
+      ]);
+      expect(recs, hasLength(2));
+      final mixed = Recommender.rank(p, [
+        book('B1', 'Satu', 'J. K. Rowling', ['Courtship']),
+        book('B2', 'Dua', 'J.K. Rowling', ['Courtship']),
+        book('B3', 'Tiga', 'J K ROWLING', ['Courtship']),
+      ]);
+      expect(mixed, hasLength(2), reason: 'ejaan nama penulis yang berbeda tetap dihitung satu penulis');
+    });
+
+    test('rating pembaca Pustakaku menaikkan urutan', () {
+      final p = Recommender.buildProfile([pride]);
+      final candidates = [
+        book('X', 'Buku X', 'Penulis X', ['Love stories']),
+        book('Y', 'Buku Y', 'Penulis Y', ['Love stories']),
+      ];
+      final recs = Recommender.rank(p, candidates, community: {'Y': (avg: 5.0, count: 3)});
+      expect(recs.first.book.workId, 'Y');
     });
   });
 }

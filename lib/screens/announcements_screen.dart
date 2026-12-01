@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/extensions.dart';
+import '../models/app_user.dart';
 import '../providers/providers.dart';
 import '../widgets/async_value_widget.dart';
 import '../widgets/empty_state.dart';
@@ -22,7 +23,7 @@ class AnnouncementsScreen extends ConsumerWidget {
       appBar: AppBar(title: const Text('Pengumuman')),
       floatingActionButton: isAdmin && me != null
           ? FloatingActionButton.extended(
-              onPressed: () => _compose(context, ref, me),
+              onPressed: () => compose(context, ref, me),
               icon: const Icon(Icons.add),
               label: const Text('Buat pengumuman'),
             )
@@ -98,7 +99,8 @@ class AnnouncementsScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _compose(BuildContext context, WidgetRef ref, dynamic me) async {
+  /// Dialog pengumuman baru; dipakai juga oleh Panel Admin.
+  static Future<void> compose(BuildContext context, WidgetRef ref, AppUser me) async {
     final title = TextEditingController();
     final body = TextEditingController();
     final ok = await showDialog<bool>(
@@ -127,7 +129,7 @@ class AnnouncementsScreen extends ConsumerWidget {
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Kirim & notifikasi'),
+            child: const Text('Terbitkan'),
           ),
         ],
       ),
@@ -144,7 +146,7 @@ class AnnouncementsScreen extends ConsumerWidget {
         );
     if (!context.mounted) return;
     r.when(
-      success: (_) => context.showSnack('Pengumuman terkirim ke semua pengguna'),
+      success: (_) => context.showSnack('Pengumuman diterbitkan'),
       failure: (m) => context.showSnack(m, error: true),
     );
   }

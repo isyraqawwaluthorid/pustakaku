@@ -52,12 +52,14 @@ final class OpenLibraryApi with LoggerMixin {
   }
 
   /// Mencari buku. Mengembalikan record `(books, totalFound)`.
-  Future<Result<SearchPage>> search(String query, {int page = 1}) {
+  /// `sort: 'readinglog'` = paling banyak dibaca pengguna Open Library.
+  Future<Result<SearchPage>> search(String query, {int page = 1, String? sort}) {
     final uri = Uri.https(_host, '/search.json', {
       'q': query,
       'page': '$page',
       'limit': '20',
       'fields': _fields,
+      'sort': ?sort,
     });
     return _get(uri, (json) {
       final docs = (json['docs'] as List? ?? const []).cast<Json>();

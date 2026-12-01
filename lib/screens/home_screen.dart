@@ -6,6 +6,7 @@ import '../models/book.dart';
 import '../providers/providers.dart';
 import '../widgets/book_card.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/recommendations_section.dart';
 import '../widgets/skeleton.dart';
 import 'book_detail_screen.dart';
 
@@ -261,7 +262,10 @@ class _TrendingHome extends ConsumerWidget {
         final featured = books.take(8).toList();
         final rest = books.skip(8).toList();
         return RefreshIndicator(
-          onRefresh: () => ref.refresh(trendingBooksProvider.future),
+          onRefresh: () {
+            ref.invalidate(recommendationsProvider);
+            return ref.refresh(trendingBooksProvider.future);
+          },
           child: ListView(
             padding: const EdgeInsets.only(bottom: 24),
             children: [
@@ -283,10 +287,11 @@ class _TrendingHome extends ConsumerWidget {
                   ),
                 ),
               ),
+              RecommendationsSection(onOpen: onOpen),
               if (rest.isNotEmpty) ...[
                 const Padding(
                   padding: EdgeInsets.fromLTRB(20, 20, 20, 12),
-                  child: SectionHeader('Pilihan untukmu'),
+                  child: SectionHeader('Tren lainnya'),
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),

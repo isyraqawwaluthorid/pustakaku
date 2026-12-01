@@ -10,8 +10,9 @@ Dibuat sebagai Projek Akhir mata kuliah Pemrograman Mobile.
 
 **Pustakaku** adalah rak buku digital di saku. Pengguna bisa menjelajah jutaan judul
 dari Open Library, membaca buku domain publik secara gratis langsung di aplikasi,
-menyimpan buku yang ingin dibaca ke rak pribadi, memberi rating dan ulasan, serta
-menerima pengumuman dari admin lewat push notification. Tampilannya
+menyimpan buku yang ingin dibaca ke rak pribadi, mendapat rekomendasi buku sesuai
+minatnya, memberi rating dan ulasan, serta menerima pengumuman dari admin lewat push
+notification. Tampilannya
 bergaya **Perpustakaan Klasik**: kertas krem, hijau tua khas perpustakaan, aksen
 kuningan, dan judul berhuruf serif, supaya terasa seperti membuka katalog perpustakaan.
 
@@ -20,16 +21,20 @@ kuningan, dan judul berhuruf serif, supaya terasa seperti membuka katalog perpus
 1. **Daftar / masuk** dengan email dan kata sandi. Akun baru otomatis berperan `user`.
 2. **Jelajah**: lihat buku tren hari ini, pilih kategori (Gratis dibaca, Fiksi, Bisnis,
    Psikologi, Sejarah, Sains, Fantasi, Romansa), atau cari judul, penulis, maupun ISBN.
-3. **Detail buku**: sampul besar, tahun terbit, jumlah halaman, rating, deskripsi,
+3. **Rekomendasi untukmu**: setelah menyimpan atau mengulas buku, beranda menampilkan
+   rekomendasi sesuai minat, lengkap dengan alasannya (misalnya *Penulis sama dengan
+   Pride and Prejudice*).
+4. **Detail buku**: sampul besar, tahun terbit, jumlah halaman, rating, deskripsi,
    subjek, dan ulasan pembaca lain.
-4. **Baca**: buku domain publik punya tombol *Baca gratis* yang membuka pembaca
+5. **Baca**: buku domain publik punya tombol *Baca gratis* yang membuka pembaca
    Internet Archive di dalam aplikasi. Buku yang hanya bisa dipinjam punya tombol
    *Pinjam di Open Library* (perlu akun Internet Archive).
-5. **Simpan ke rak**: buku masuk ke tab *Rak bukuku* dan tersinkron di semua perangkat.
-6. **Ulas**: beri 1–5 bintang dan komentar. Ulasan bisa dihapus oleh penulisnya atau admin.
-7. **Pengumuman**: admin menulis pengumuman; pengguna melihatnya secara realtime dan
+6. **Simpan ke rak**: buku masuk ke tab *Rak bukuku* dan tersinkron di semua perangkat.
+7. **Ulas**: beri 1–5 bintang dan komentar. Ulasan bisa dihapus oleh penulisnya atau admin.
+8. **Pengumuman**: admin menulis pengumuman; pengguna melihatnya secara realtime dan
    menerima push notification.
-8. **Admin**: tab khusus admin untuk melihat statistik pengguna dan mengubah role.
+9. **Admin**: tab khusus admin berisi statistik (pengguna, ulasan, pengumuman), buku paling
+   banyak diulas, moderasi ulasan, tombol buat pengumuman, dan pengaturan role.
 
 ### Teknologi
 
@@ -48,15 +53,16 @@ APK Android siap pasang tersedia di halaman
 [Releases](https://github.com/isyraqawwaluthorid/pustakaku/releases/latest)
 (Android 7.0 ke atas). Setelah memasang, buat akun baru dari layar *Daftar*.
 
-Versi terbaru: **v1.2.0** (27 Nov 2026), sudah termasuk fitur baca buku.
+Versi terbaru: **v1.3.0** (1 Des 2026), sudah termasuk fitur baca buku, rekomendasi buku,
+dan dasbor admin.
 
 ## Pemenuhan Minimum Requirement
 
 | # | Ketentuan | Implementasi | File utama |
 |---|-----------|--------------|------------|
 | 1 | **Integrasi dengan Firebase** | Firebase Core, **Authentication** (email/kata sandi), **Cloud Firestore** (profil, favorit, ulasan, pengumuman, realtime stream), **Cloud Messaging**, Cloud Functions | `lib/main.dart`, `lib/services/auth_service.dart`, `lib/services/firestore_service.dart`, `firestore.rules`, `functions/index.js` |
-| 2 | **State management** | **Riverpod 3**: `Provider`, `StreamProvider`, `FutureProvider.family`, `Notifier` (pencarian + debounce + infinite scroll), `AsyncNotifier` (form auth), provider turunan (`isAdminProvider`, `isFavoriteProvider`, `averageRatingProvider`) | `lib/providers/*.dart` |
-| 3 | **Advance Dart** | `sealed class` + pattern matching (`Result<T>`, `SearchState`), generics (`_get<T>`, `AsyncValueWidget<T>`), extension methods, mixin (`LoggerMixin`, `ValidatorsMixin`), enhanced enum (`UserRole`, `CoverSize`), records (`SearchPage`), `switch` expression dengan guard `when`, isolate (`compute`) untuk parsing JSON, `Comparable`, `Stream`/`async*`, `late`/null-safety | `lib/core/*.dart`, `lib/models/*.dart`, `lib/services/open_library_api.dart` |
+| 2 | **State management** | **Riverpod 3**: `Provider`, `StreamProvider`, `FutureProvider.family`, `Notifier` (pencarian + debounce + infinite scroll), `AsyncNotifier` (form auth), `FutureProvider` rekomendasi (`recommendationsProvider`, dihitung ulang otomatis saat rak berubah), provider turunan (`isAdminProvider`, `isFavoriteProvider`, `averageRatingProvider`) | `lib/providers/*.dart` |
+| 3 | **Advance Dart** | `sealed class` + pattern matching (`Result<T>`, `SearchState`), generics (`_get<T>`, `AsyncValueWidget<T>`), extension methods, mixin (`LoggerMixin`, `ValidatorsMixin`), enhanced enum (`UserRole`, `CoverSize`), records (`SearchPage`), `switch` expression dengan guard `when`, isolate (`compute`) untuk parsing JSON, `Comparable`, `Stream`/`async*`, `late`/null-safety, algoritma rekomendasi dengan records dan pattern matching | `lib/core/*.dart`, `lib/models/*.dart`, `lib/services/open_library_api.dart`, `lib/services/recommender.dart` |
 | 4 | **Push Notifications** | Firebase Cloud Messaging: izin notifikasi, token disimpan ke Firestore, subscribe topic `pengumuman`, notifikasi foreground via `flutter_local_notifications`, handler background, tap notifikasi membuka tab Pengumuman. Cloud Function mengirim FCM otomatis saat admin membuat pengumuman | `lib/services/notification_service.dart`, `lib/providers/notification_provider.dart`, `functions/index.js` |
 | 5 | **API (open source)** | [Open Library API](https://openlibrary.org/developers/api): pencarian (`/search.json`), tren (`/trending/daily.json`), detail karya (`/works/{id}.json`), sampul (`covers.openlibrary.org`), status e-book (`ebook_access`) dan pembaca Internet Archive | `lib/services/open_library_api.dart` |
 | 6 | **Authentication dan Authorization** | *Authentication*: daftar, masuk, reset kata sandi, keluar (Firebase Auth). *Authorization*: role `user`/`admin` di `users/{uid}.role`; tab Admin & tombol buat/hapus pengumuman hanya untuk admin; ulasan hanya bisa dihapus pemilik atau admin; semuanya ditegakkan ulang di **Firestore Security Rules** | `lib/providers/auth_provider.dart`, `lib/screens/admin_screen.dart`, `firestore.rules` |
@@ -82,8 +88,33 @@ sebuah `ThemeExtension`), termasuk varian mode gelap.
 - **Baca buku** – buku domain publik (`ebook_access: public`) dibaca gratis lewat pembaca Internet Archive di dalam aplikasi (`webview_flutter`); buku pinjaman (`borrowable`) dibuka di halaman Open Library. Kategori *Gratis dibaca* menampilkan khusus buku yang bisa dibaca.
 - **Favorit** – rak sampul tiga kolom; tersimpan di Firestore (`users/{uid}/favorites`) dan tersinkron realtime antar perangkat.
 - **Pengumuman** – daftar pengumuman realtime; admin membuat pengumuman dan semua pengguna menerima push notification (otomatis bila Cloud Function di-deploy, lihat bagian Push notification; tanpa itu dikirim dari Firebase Console ke topic `pengumuman`).
-- **Panel Admin** – statistik pengguna dan ubah role (user ⇄ admin).
+- **Rekomendasi untukmu** – carousel di beranda berisi buku yang cocok dengan minat pengguna, masing-masing dengan alasannya. Tombol ⓘ menampilkan minat dan penulis favorit pengguna serta cara kerja algoritmanya.
+- **Panel Admin** – statistik pengguna, ulasan, dan pengumuman; buku paling banyak diulas; moderasi ulasan (hapus dengan konfirmasi); buat pengumuman; ubah role (user ⇄ admin).
 - **Profil** – info akun, badge role, uji notifikasi lokal, lihat token FCM, keluar.
+
+## Algoritma rekomendasi
+
+Rekomendasi memakai *content-based filtering* (`lib/services/recommender.dart`), tanpa layanan berbayar:
+
+1. **Profil minat.** Buku di rak (bobot 1) dan buku yang diulas bintang 4–5 (bobot 1,5)
+   menjadi *seed*. Subjek tiap seed diberi bobot `bobot_seed / √jumlah_subjek`, supaya buku
+   dengan puluhan subjek tidak mendominasi. Label katalog (misalnya *Accessible book*) dan
+   subjek yang terlalu umum (misalnya *Fiction*) diabaikan. Penulis juga diberi bobot.
+2. **Kandidat.** 3 subjek dan 2 penulis teratas dicari di Open Library dengan urutan
+   `readinglog` (paling banyak dibaca). Buku yang sudah ada di rak, edisi lainnya, dan buku
+   yang diberi bintang 1–2 dikeluarkan.
+3. **Skor.**
+
+   ```
+   skor = 1,0 × kecocokan_subjek + 1,5 × kecocokan_penulis
+        + 0,4 × rating_Open_Library/5 + 0,6 × rating_pembaca_Pustakaku
+   ```
+
+   Rating pembaca Pustakaku bernilai −1 sampai 1 dan makin berpengaruh bila ulasannya
+   banyak. Hasil diurutkan dari skor tertinggi, dengan maksimal 2 buku per penulis agar
+   beragam. Setiap hasil membawa alasan dari seed yang paling mirip.
+
+Rak masih kosong → beranda menampilkan ajakan untuk menyimpan atau mengulas buku.
 
 ## Struktur kode
 
@@ -99,13 +130,14 @@ lib/
 ├── models/                       # Book, BookDetail, AppUser + UserRole, Review, Announcement
 ├── services/
 │   ├── open_library_api.dart     # HTTP + compute() isolate
+│   ├── recommender.dart          # algoritma rekomendasi (Dart murni, teruji)
 │   ├── auth_service.dart         # Firebase Auth
 │   ├── firestore_service.dart    # Cloud Firestore
 │   └── notification_service.dart # FCM + notifikasi lokal
 ├── providers/                    # Riverpod (state management)
 ├── screens/                      # login, register, main_shell, home, book_detail,
 │                                 # reader, favorites, announcements, admin, profile
-└── widgets/                      # BookCard, BookCover, RatingStars, AsyncValueWidget, EmptyState
+└── widgets/                      # BookCard, BookCover, RatingStars, RecommendationsSection, EmptyState
 functions/index.js                # Cloud Function: pengumuman baru -> FCM topic
 firestore.rules                   # Authorization sisi server
 firestore.indexes.json            # index komposit untuk query ulasan
