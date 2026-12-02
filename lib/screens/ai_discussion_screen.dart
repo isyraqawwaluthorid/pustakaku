@@ -156,7 +156,7 @@ class _AIDiscussionScreenState extends ConsumerState<AIDiscussionScreen> {
             'contents': contents,
           }),
         )
-        .timeout(const Duration(seconds: 30));
+        .timeout(const Duration(seconds: 90));
 
     final bodyText = res.body.trim();
     if (bodyText.isEmpty) {
@@ -247,7 +247,7 @@ class _AIDiscussionScreenState extends ConsumerState<AIDiscussionScreen> {
           systemInstruction: fai.Content.system(_systemInstructionFor(s)),
         );
         final chat = model.startChat(history: history);
-        final res = await chat.sendMessage(fai.Content.text(_messages.last.text)).timeout(const Duration(seconds: 40));
+        final res = await chat.sendMessage(fai.Content.text(_messages.last.text)).timeout(const Duration(seconds: 90));
         final text = res.text;
         if (text != null && text.trim().isNotEmpty) {
           _activeModelId = modelId;
