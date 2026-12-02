@@ -5,6 +5,7 @@ import 'package:pustakaku/core/l10n.dart';
 import 'package:pustakaku/core/result.dart';
 import 'package:pustakaku/models/book.dart';
 import 'package:pustakaku/models/curated_home.dart';
+import 'package:pustakaku/models/reading_progress.dart';
 import 'package:pustakaku/providers/reading_tracker_provider.dart';
 import 'package:pustakaku/services/cover_cache_manager.dart';
 import 'package:pustakaku/services/recommendation_engine.dart';
@@ -289,6 +290,31 @@ void main() {
       expect(anonymous.title, 'Untranslated Title');
       expect(anonymous.authorLabelFor(AppStrings.forLang(AppLanguage.en).unknownAuthor), 'Unknown author');
       expect(anonymous.authorLabelFor(AppStrings.forLang(AppLanguage.id).unknownAuthor), 'Penulis tidak diketahui');
+    });
+  });
+
+  group('FreeBookProgress', () {
+    test('serializes page and percentage accurately for public books', () {
+      const book = Book(
+        workId: 'OL66554W',
+        title: 'Pride and Prejudice',
+        authors: ['Jane Austen'],
+        pages: 359,
+        ebookAccess: EbookAccess.public,
+        iaId: 'prideprejudice00aust',
+      );
+      final p = FreeBookProgress.fromBook(
+        book,
+        currentPage: 72,
+        totalPages: 359,
+        progressPercent: 72 / 359,
+      );
+      final restored = FreeBookProgress.fromMap(book.workId, p.toMap());
+      expect(restored.workId, 'OL66554W');
+      expect(restored.currentPage, 72);
+      expect(restored.totalPages, 359);
+      expect(restored.percentInt, 20);
+      expect(restored.toBook().ebookAccess, EbookAccess.public);
     });
   });
 }

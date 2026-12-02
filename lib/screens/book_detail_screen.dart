@@ -18,12 +18,20 @@ import 'ai_discussion_screen.dart';
 import 'reader_screen.dart';
 
 class BookDetailScreen extends ConsumerStatefulWidget {
-  const BookDetailScreen({super.key, required this.book, this.heroTag});
+  const BookDetailScreen({
+    super.key,
+    required this.book,
+    this.heroTag,
+    this.scrollToReviews = false,
+  });
 
   final Book book;
 
   /// Harus sama dengan tag Hero di layar asal agar sampul beranimasi.
   final String? heroTag;
+
+  /// Jika true, gulir langsung ke bagian Ulasan Pembaca saat layar terbuka.
+  final bool scrollToReviews;
 
   @override
   ConsumerState<BookDetailScreen> createState() => _BookDetailScreenState();
@@ -31,31 +39,37 @@ class BookDetailScreen extends ConsumerStatefulWidget {
 
 class _BookDetailScreenState extends ConsumerState<BookDetailScreen> with WidgetsBindingObserver {
   late final ReadingTrackerNotifier _tracker;
+  final _reviewsKey = GlobalKey();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _tracker = ref.read(readingTrackerProvider.notifier);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _tracker.startSession(sourceLabel: widget.book.title);
-    });
+    if (widget.scrollToReviews) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = _reviewsKey.currentContext;
+        if (ctx != null && mounted) {
+          Scrollable.ensureVisible(
+            ctx,
+            duration: const Duration(milliseconds: 420),
+            curve: Curves.easeOutCubic,
+          );
+        }
+      });
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _tracker.commitExternalReadingIfAny();
-      _tracker.startSession(sourceLabel: widget.book.title);
-    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
-      unawaited(_tracker.stopSession(force: true));
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    unawaited(_tracker.stopSession());
     super.dispose();
   }
 
@@ -72,6 +86,9 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> with Widget
     final avg = ref.watch(averageRatingProvider(book.workId));
     final me = ref.watch(appUserProvider).value;
     final isAdmin = ref.watch(isAdminProvider);
+    final freeProgress = book.ebookAccess == EbookAccess.public
+        ? ref.watch(freeBookProgressProvider(book.workId))
+        : null;
     final reviewCount = reviews.value?.length ?? 0;
     // Data dari daftar dipakai langsung; favorit lama ditanyakan ke Open Library.
     final ReadingInfo? reading = book.ebookAccess != EbookAccess.unavailable
@@ -160,10 +177,58 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> with Widget
                 ),
                 const SizedBox(height: 16),
                 if (reading != null && readUrl != null) ...[
+                  if (reading.access == EbookAccess.public &&
+                      freeProgress != null &&
+                      (freeProgress.percentInt > 0 || freeProgress.currentPage > 1)) ...[
+                    EditorialCard(
+                      radius: 16,
+                      color: p.primarySoft.withValues(alpha: 0.65),
+                      borderColor: p.primary.withValues(alpha: 0.25),
+                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.auto_stories_rounded, size: 16, color: p.primary),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  s.lastReadPageSummary(
+                                    freeProgress.currentPage,
+                                    freeProgress.totalPages,
+                                    freeProgress.percentInt,
+                                  ),
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.primary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: LinearProgressIndicator(
+                              value: freeProgress.normalizedProgress,
+                              minHeight: 6,
+                              backgroundColor: p.card,
+                              color: p.primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
                   _ReadAction(
                     book: book,
                     access: reading.access,
                     url: readUrl,
+                    resumePage: freeProgress?.currentPage,
+                    resumePercent: freeProgress?.percentInt,
                     onExternalOpen: _tracker.markExternalReadingStart,
                   ),
                   const SizedBox(height: 10),
@@ -296,15 +361,18 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> with Widget
                   ),
                 ),
                 const SizedBox(height: 28),
-                SectionHeader(
-                  s.readerReviews,
-                  trailing: avg == null
-                      ? null
-                      : Row(children: [
-                          RatingStars(rating: avg, size: 16),
-                          const SizedBox(width: 6),
-                          Text(avg.toStringAsFixed(1), style: const TextStyle(fontWeight: FontWeight.w700)),
-                        ]),
+                Container(
+                  key: _reviewsKey,
+                  child: SectionHeader(
+                    s.readerReviews,
+                    trailing: avg == null
+                        ? null
+                        : Row(children: [
+                            RatingStars(rating: avg, size: 16),
+                            const SizedBox(width: 6),
+                            Text(avg.toStringAsFixed(1), style: const TextStyle(fontWeight: FontWeight.w700)),
+                          ]),
+                  ),
                 ),
                 const SizedBox(height: 10),
                 reviews.when(
@@ -403,6 +471,8 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> with Widget
           id: '',
           bookId: book.workId,
           bookTitle: book.title,
+          bookCoverId: book.coverId,
+          bookAuthors: book.authors,
           uid: uid,
           authorName: name,
           rating: rating,
@@ -423,12 +493,16 @@ class _ReadAction extends StatelessWidget {
     required this.access,
     required this.url,
     required this.onExternalOpen,
+    this.resumePage,
+    this.resumePercent,
   });
 
   final Book book;
   final EbookAccess access;
   final Uri url;
   final VoidCallback onExternalOpen;
+  final int? resumePage;
+  final int? resumePercent;
 
   Future<void> _openExternal(BuildContext context) async {
     onExternalOpen();
@@ -443,7 +517,14 @@ class _ReadAction extends StatelessWidget {
       return;
     }
     Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => ReaderScreen(title: book.title, url: url)),
+      MaterialPageRoute(
+        builder: (_) => ReaderScreen(
+          title: book.title,
+          url: url,
+          book: book,
+          initialPage: resumePage,
+        ),
+      ),
     );
   }
 
@@ -451,13 +532,17 @@ class _ReadAction extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final s = context.s;
+    final hasResume =
+        access == EbookAccess.public && resumePage != null && ((resumePercent ?? 0) > 0 || resumePage! > 1);
     final (button, caption) = switch (access) {
       EbookAccess.public => (
           FilledButton.icon(
             style: FilledButton.styleFrom(backgroundColor: p.accent, foregroundColor: p.onPrimary),
             onPressed: () => _read(context),
             icon: const Icon(Icons.auto_stories_rounded),
-            label: Text(s.readFree),
+            label: Text(
+              hasResume ? s.continueReadingPage(resumePage!, resumePercent ?? 0) : s.readFree,
+            ),
           ),
           s.publicDomainCaption,
         ),

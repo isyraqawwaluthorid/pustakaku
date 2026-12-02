@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/extensions.dart';
 import '../core/l10n.dart';
+import '../models/app_user.dart';
 import '../models/book.dart';
 import '../models/curated_home.dart';
 import '../models/review.dart';
@@ -12,7 +13,30 @@ import '../widgets/book_cover.dart';
 import '../widgets/editorial_card.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/rating_stars.dart';
+import 'book_detail_screen.dart';
 import 'main_shell.dart';
+
+Future<void> _refreshAdminData(WidgetRef ref) async {
+  ref.invalidate(allUsersProvider);
+  ref.invalidate(allReviewsProvider);
+  ref.invalidate(curatedHomeProvider);
+  await Future.wait([
+    ref.read(allUsersProvider.future).catchError((_) => const <AppUser>[]),
+    ref.read(allReviewsProvider.future).catchError((_) => const <Review>[]),
+  ]);
+}
+
+void _openBookDetail(BuildContext context, Book book, {bool scrollToReviews = false}) {
+  Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => BookDetailScreen(
+        book: book,
+        heroTag: 'admin-${book.workId}',
+        scrollToReviews: scrollToReviews,
+      ),
+    ),
+  );
+}
 
 enum _AdminTab {
   stats(Icons.analytics_outlined),
@@ -164,8 +188,13 @@ class _StatsTab extends ConsumerWidget {
         final activeTodayCount = readerUsers
             .where((u) => u.readingDate == todayKey && u.readingSecondsToday > 0)
             .length;
-        final totalSavedCount =
-            users.fold<int>(0, (sum, u) => sum + u.favoriteSummaries.length);
+        int shelfCountOf(AppUser u) =>
+            u.favoriteCount > u.favoriteSummaries.length ? u.favoriteCount : u.favoriteSummaries.length;
+        int minsTodayOf(AppUser u) {
+          if (u.readingDate != todayKey || u.readingSecondsToday <= 0) return 0;
+          return u.readingSecondsToday < 60 ? 1 : u.readingSecondsToday ~/ 60;
+        }
+        final totalSavedCount = users.fold<int>(0, (sum, u) => sum + shelfCountOf(u));
 
         // Agregasi statistik buku populer dari simpanan pengguna + ulasan komunitas
         final bookCounts = <String, ({Book book, int saves, int reviewCount, int ratingSum})>{};
@@ -182,12 +211,23 @@ class _StatsTab extends ConsumerWidget {
         }
         for (final r in reviews) {
           final cur = bookCounts[r.bookId];
-          final fallbackBook = cur?.book ??
-              Book(
-                workId: r.bookId,
-                title: r.bookTitle ?? (s.en ? 'Book (${r.bookId})' : 'Buku (${r.bookId})'),
-                authors: const [],
-              );
+          final existing = cur?.book;
+          final fallbackBook = Book(
+            workId: r.bookId,
+            title: existing?.title ??
+                (r.bookTitle?.isNotEmpty == true
+                    ? r.bookTitle!
+                    : (s.en ? 'Book (${r.bookId})' : 'Buku (${r.bookId})')),
+            authors: (existing != null && existing.authors.isNotEmpty)
+                ? existing.authors
+                : r.bookAuthors,
+            firstPublishYear: existing?.firstPublishYear,
+            coverId: existing?.coverId ?? r.bookCoverId,
+            rating: existing?.rating,
+            pages: existing?.pages,
+            ebookAccess: existing?.ebookAccess ?? EbookAccess.unavailable,
+            iaId: existing?.iaId,
+          );
           bookCounts[r.bookId] = (
             book: fallbackBook,
             saves: cur?.saves ?? 0,
@@ -212,13 +252,16 @@ class _StatsTab extends ConsumerWidget {
             if (cmpSecs != 0) return cmpSecs;
             final cmpStreak = b.streakDays.compareTo(a.streakDays);
             if (cmpStreak != 0) return cmpStreak;
-            return b.favoriteSummaries.length.compareTo(a.favoriteSummaries.length);
+            return shelfCountOf(b).compareTo(shelfCountOf(a));
           });
 
-        return ListView(
-          controller: scrollController,
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-          children: [
+        return RefreshIndicator(
+          onRefresh: () => _refreshAdminData(ref),
+          child: ListView(
+            controller: scrollController,
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+            children: [
             // Kartu ringkasan 2x2
             Row(
               children: [
@@ -282,61 +325,12 @@ class _StatsTab extends ConsumerWidget {
               )
             else
               for (final (idx, item) in popularBooks.take(6).indexed)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: EditorialCard(
-                    radius: 20,
-                    padding: const EdgeInsets.all(12),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 28,
-                          height: 28,
-                          decoration: BoxDecoration(
-                            color: idx == 0 ? p.primary : p.primarySoft,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Center(
-                            child: Text(
-                              '${idx + 1}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: idx == 0 ? p.onPrimary : p.primary,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        BookCover.ofBook(item.book, width: 40, height: 58, elevated: false),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                item.book.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: context.text.titleSmall,
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                s.bookStatLine(
-                                  item.saves,
-                                  item.reviewCount,
-                                  item.reviewCount > 0 ? item.ratingSum / item.reviewCount : null,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 12, color: p.muted),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                _PopularBookTile(
+                  rank: idx + 1,
+                  book: item.book,
+                  saves: item.saves,
+                  reviewCount: item.reviewCount,
+                  ratingSum: item.ratingSum,
                 ),
 
             const SizedBox(height: 16),
@@ -404,9 +398,7 @@ class _StatsTab extends ConsumerWidget {
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Text(
-                              s.minsReadToday(
-                                u.readingDate == todayKey ? u.readingSecondsToday ~/ 60 : 0,
-                              ),
+                              s.minsReadToday(minsTodayOf(u)),
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
@@ -415,7 +407,7 @@ class _StatsTab extends ConsumerWidget {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              s.streakAndShelf(u.streakDays, u.favoriteSummaries.length),
+                              s.streakAndShelf(u.streakDays, shelfCountOf(u)),
                               style: TextStyle(fontSize: 11, color: p.muted),
                             ),
                           ],
@@ -425,8 +417,95 @@ class _StatsTab extends ConsumerWidget {
                   ),
                 ),
           ],
+          ),
         );
       },
+    );
+  }
+}
+
+class _PopularBookTile extends ConsumerWidget {
+  const _PopularBookTile({
+    required this.rank,
+    required this.book,
+    required this.saves,
+    required this.reviewCount,
+    required this.ratingSum,
+  });
+
+  final int rank;
+  final Book book;
+  final int saves;
+  final int reviewCount;
+  final int ratingSum;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.palette;
+    final s = context.s;
+    final needsResolve = book.coverId == null ||
+        book.title.startsWith('Buku (') ||
+        book.title.startsWith('Book (');
+    final resolved = needsResolve ? ref.watch(workBookProvider(book.workId)).value : null;
+    final displayBook = resolved ?? book;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: EditorialCard(
+        radius: 20,
+        padding: const EdgeInsets.all(12),
+        onTap: () => _openBookDetail(context, displayBook),
+        child: Row(
+          children: [
+            Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                color: rank == 1 ? p.primary : p.primarySoft,
+                shape: BoxShape.circle,
+              ),
+              child: Center(
+                child: Text(
+                  '$rank',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: rank == 1 ? p.onPrimary : p.primary,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            BookCover.ofBook(displayBook, width: 40, height: 58, elevated: false),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    displayBook.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.titleSmall,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    s.bookStatLine(
+                      saves,
+                      reviewCount,
+                      reviewCount > 0 ? ratingSum / reviewCount : null,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: p.muted),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, color: p.muted),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -639,10 +718,13 @@ class _CurateTabState extends ConsumerState<_CurateTab> {
     final s = context.s;
     final curated = ref.watch(curatedHomeProvider).value ?? CuratedHome.empty;
 
-    return ListView(
-      controller: widget.scrollController,
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-      children: [
+    return RefreshIndicator(
+      onRefresh: () => _refreshAdminData(ref),
+      child: ListView(
+        controller: widget.scrollController,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+        children: [
         Text(s.activeFeaturedStory, style: context.text.titleMedium),
         const SizedBox(height: 8),
         EditorialCard(
@@ -838,6 +920,7 @@ class _CurateTabState extends ConsumerState<_CurateTab> {
             ),
           ),
       ],
+      ),
     );
   }
 }
@@ -903,89 +986,126 @@ class _ReviewsModerationTabState extends ConsumerState<_ReviewsModerationTab> {
               ),
             ),
             Expanded(
-              child: filtered.isEmpty
-                  ? EmptyState(
-                      icon: Icons.rate_review_outlined,
-                      title: s.noReviewsYet,
-                      message: s.noMatchingReviews,
-                    )
-                  : ListView.separated(
-                      controller: widget.scrollController,
-                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
-                      itemCount: filtered.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
-                      itemBuilder: (_, i) {
-                        final r = filtered[i];
-                        return EditorialCard(
-                          radius: 20,
-                          padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              CircleAvatar(
-                                radius: 20,
-                                backgroundColor: p.primarySoft,
-                                foregroundColor: p.primary,
-                                child: Text(
-                                  r.authorName.initials,
-                                  style: const TextStyle(fontWeight: FontWeight.w700),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(r.authorName, style: context.text.titleSmall),
-                                    Text(
-                                      r.bookTitle ?? (s.en ? 'Book ID: ${r.bookId}' : 'ID Buku: ${r.bookId}'),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: p.primary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Row(
-                                      children: [
-                                        RatingStars(rating: r.rating.toDouble(), size: 15),
-                                        const SizedBox(width: 8),
-                                        Text(
-                                          r.createdAt?.timeAgoFor(lang) ?? s.justNow,
-                                          style: TextStyle(fontSize: 11.5, color: p.muted),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(r.text, style: context.text.bodyMedium),
-                                  ],
-                                ),
-                              ),
-                              IconButton(
-                                icon: Icon(Icons.delete_outline_rounded, color: context.colors.error),
-                                tooltip: s.deleteReviewTooltip,
-                                onPressed: () async {
-                                  final res = await ref
-                                      .read(firestoreServiceProvider)
-                                      .deleteReview(r.id);
-                                  if (!context.mounted) return;
-                                  res.when(
-                                    success: (_) => context.showSnack(s.reviewDeleted),
-                                    failure: (m) => context.showSnack(m, error: true),
-                                  );
-                                },
-                              ),
-                            ],
+              child: RefreshIndicator(
+                onRefresh: () => _refreshAdminData(ref),
+                child: filtered.isEmpty
+                    ? ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: [
+                          const SizedBox(height: 60),
+                          EmptyState(
+                            icon: Icons.rate_review_outlined,
+                            title: s.noReviewsYet,
+                            message: s.noMatchingReviews,
                           ),
-                        );
-                      },
-                    ),
+                        ],
+                      )
+                    : ListView.separated(
+                        controller: widget.scrollController,
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (_, i) {
+                          final r = filtered[i];
+                          return _AdminReviewCard(
+                            review: r,
+                            timeAgoText: r.createdAt?.timeAgoFor(lang) ?? s.justNow,
+                            onDelete: () async {
+                              final res = await ref
+                                  .read(firestoreServiceProvider)
+                                  .deleteReview(r.id);
+                              if (!context.mounted) return;
+                              res.when(
+                                success: (_) => context.showSnack(s.reviewDeleted),
+                                failure: (m) => context.showSnack(m, error: true),
+                              );
+                            },
+                          );
+                        },
+                      ),
+              ),
             ),
           ],
         );
       },
+    );
+  }
+}
+
+class _AdminReviewCard extends ConsumerWidget {
+  const _AdminReviewCard({
+    required this.review,
+    required this.timeAgoText,
+    required this.onDelete,
+  });
+
+  final Review review;
+  final String timeAgoText;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.palette;
+    final s = context.s;
+    final resolved = (review.bookTitle == null || review.bookCoverId == null)
+        ? ref.watch(workBookProvider(review.bookId)).value
+        : null;
+    final book = resolved ??
+        Book(
+          workId: review.bookId,
+          title: review.bookTitle ?? (s.en ? 'Book (${review.bookId})' : 'Buku (${review.bookId})'),
+          authors: review.bookAuthors,
+          coverId: review.bookCoverId,
+        );
+
+    return EditorialCard(
+      radius: 20,
+      padding: const EdgeInsets.fromLTRB(14, 14, 6, 14),
+      onTap: () => _openBookDetail(context, book, scrollToReviews: true),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          BookCover.ofBook(book, width: 42, height: 62, elevated: false),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(review.authorName, style: context.text.titleSmall),
+                Text(
+                  book.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: p.primary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    RatingStars(rating: review.rating.toDouble(), size: 15),
+                    const SizedBox(width: 8),
+                    Text(
+                      timeAgoText,
+                      style: TextStyle(fontSize: 11.5, color: p.muted),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(review.text, style: context.text.bodyMedium),
+              ],
+            ),
+          ),
+          IconButton(
+            icon: Icon(Icons.delete_outline_rounded, color: context.colors.error),
+            tooltip: s.deleteReviewTooltip,
+            onPressed: onDelete,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1055,22 +1175,35 @@ class _UsersTabState extends ConsumerState<_UsersTab> {
               ),
             ),
             Expanded(
-              child: filtered.isEmpty
-                  ? EmptyState(
-                      icon: Icons.person_search_outlined,
-                      title: s.userNotFound,
-                      message: s.tryAnotherUserKeyword,
-                    )
-                  : ListView.separated(
-                      controller: widget.scrollController,
-                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
-                      itemCount: filtered.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
-                      itemBuilder: (_, i) {
-                        final u = filtered[i];
-                        final isMe = u.uid == me?.uid;
-                        final minsToday =
-                            u.readingDate == todayKey ? u.readingSecondsToday ~/ 60 : 0;
+              child: RefreshIndicator(
+                onRefresh: () => _refreshAdminData(ref),
+                child: filtered.isEmpty
+                    ? ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: [
+                          const SizedBox(height: 60),
+                          EmptyState(
+                            icon: Icons.person_search_outlined,
+                            title: s.userNotFound,
+                            message: s.tryAnotherUserKeyword,
+                          ),
+                        ],
+                      )
+                    : ListView.separated(
+                        controller: widget.scrollController,
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (_, i) {
+                          final u = filtered[i];
+                          final isMe = u.uid == me?.uid;
+                          final minsToday = (u.readingDate == todayKey && u.readingSecondsToday > 0)
+                              ? (u.readingSecondsToday < 60 ? 1 : u.readingSecondsToday ~/ 60)
+                              : 0;
+                          final shelfCount = u.favoriteCount > u.favoriteSummaries.length
+                              ? u.favoriteCount
+                              : u.favoriteSummaries.length;
 
                         return EditorialCard(
                           radius: 22,
@@ -1145,7 +1278,7 @@ class _UsersTabState extends ConsumerState<_UsersTab> {
                                     ),
                                     const SizedBox(height: 3),
                                     Text(
-                                      s.userActivityLine(minsToday, u.favoriteSummaries.length),
+                                      s.userActivityLine(minsToday, shelfCount),
                                       style: TextStyle(fontSize: 11, color: p.muted),
                                     ),
                                   ],
@@ -1204,6 +1337,7 @@ class _UsersTabState extends ConsumerState<_UsersTab> {
                         );
                       },
                     ),
+              ),
             ),
           ],
         );

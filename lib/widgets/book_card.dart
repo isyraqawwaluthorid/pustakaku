@@ -27,6 +27,11 @@ class BookGridCard extends ConsumerWidget {
     final p = context.palette;
     final s = context.s;
     final isFav = ref.watch(isFavoriteProvider(book.workId));
+    final freeProgress = book.ebookAccess == EbookAccess.public
+        ? ref.watch(freeBookProgressProvider(book.workId))
+        : null;
+    final hasLastRead =
+        freeProgress != null && (freeProgress.percentInt > 0 || freeProgress.currentPage > 1);
 
     return EditorialCard(
       radius: 20,
@@ -127,7 +132,19 @@ class BookGridCard extends ConsumerWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      if (reason != null) ...[
+                      if (hasLastRead) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          s.lastReadShort(freeProgress.currentPage, freeProgress.percentInt),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: p.primary,
+                          ),
+                        ),
+                      ] else if (reason != null) ...[
                         const SizedBox(height: 4),
                         Text(
                           reason!,
@@ -182,6 +199,11 @@ class BookCard extends ConsumerWidget {
     final p = context.palette;
     final s = context.s;
     final isFav = ref.watch(isFavoriteProvider(book.workId));
+    final freeProgress = book.ebookAccess == EbookAccess.public
+        ? ref.watch(freeBookProgressProvider(book.workId))
+        : null;
+    final hasLastRead =
+        freeProgress != null && (freeProgress.percentInt > 0 || freeProgress.currentPage > 1);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -220,7 +242,12 @@ class BookCard extends ConsumerWidget {
                       if (book.rating case final rating?)
                         _Badge('★ ${rating.toStringAsFixed(1)}', warm: true),
                       if (book.ebookAccess == EbookAccess.public)
-                        _Badge(s.freeToRead, highlight: true),
+                        _Badge(
+                          hasLastRead
+                              ? s.lastReadShort(freeProgress.currentPage, freeProgress.percentInt)
+                              : s.freeToRead,
+                          highlight: true,
+                        ),
                     ],
                   ),
                 ],
@@ -287,7 +314,7 @@ class _Badge extends StatelessWidget {
 }
 
 /// Sampul besar dengan judul, penulis, dan pill tag di bawahnya untuk carousel horizontal.
-class CoverTile extends StatelessWidget {
+class CoverTile extends ConsumerWidget {
   const CoverTile({
     super.key,
     required this.book,
@@ -304,14 +331,21 @@ class CoverTile extends StatelessWidget {
   final bool showBadge;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final p = context.palette;
     final s = context.s;
-    final pillText = book.ebookAccess == EbookAccess.public
-        ? s.freeTag
-        : book.rating != null
-            ? '★ ${book.rating!.toStringAsFixed(1)}'
-            : book.firstPublishYear?.toString();
+    final freeProgress = book.ebookAccess == EbookAccess.public
+        ? ref.watch(freeBookProgressProvider(book.workId))
+        : null;
+    final hasLastRead =
+        freeProgress != null && (freeProgress.percentInt > 0 || freeProgress.currentPage > 1);
+    final pillText = hasLastRead
+        ? s.lastReadShort(freeProgress.currentPage, freeProgress.percentInt)
+        : book.ebookAccess == EbookAccess.public
+            ? s.freeTag
+            : book.rating != null
+                ? '★ ${book.rating!.toStringAsFixed(1)}'
+                : book.firstPublishYear?.toString();
 
     return SizedBox(
       width: width,

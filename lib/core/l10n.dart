@@ -131,6 +131,18 @@ final class AppStrings {
   String get selectionTag => en ? 'Pick' : 'Pilihan';
   String get sampleChapterLeft =>
       en ? '7 min left in this chapter' : '7 menit tersisa di bab ini';
+  String get notStartedReading =>
+      en ? 'Tap Read Free to start' : 'Tekan Baca Gratis untuk mulai';
+  String lastReadPageSummary(int page, int? total, int percent) => total != null && total > 0
+      ? (en
+          ? 'Last read: p. $page/$total ($percent%)'
+          : 'Terakhir dibaca: Hal. $page/$total ($percent%)')
+      : (en ? 'Last read: p. $page ($percent%)' : 'Terakhir dibaca: Hal. $page ($percent%)');
+  String lastReadShort(int page, int percent) =>
+      en ? 'Last: p. $page · $percent%' : 'Terakhir: Hal. $page · $percent%';
+  String continueReadingPage(int page, int percent) => en
+      ? 'Continue reading (p. $page · $percent%)'
+      : 'Lanjut baca (Hal. $page · $percent%)';
 
   String get todaysGoal => en ? "Today's Goal" : 'Target Hari Ini';
   String get goalReached => en ? "Today's Goal Reached!" : 'Target Hari Ini Tercapai!';

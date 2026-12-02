@@ -7,6 +7,7 @@ export 'book_provider.dart';
 export 'favorites_provider.dart';
 export 'language_provider.dart';
 export 'notification_provider.dart';
+export 'reading_progress_provider.dart';
 export 'reading_tracker_provider.dart';
 export 'review_provider.dart';
 export 'service_providers.dart';

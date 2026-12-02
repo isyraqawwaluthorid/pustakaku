@@ -91,6 +91,19 @@ class _MainShellState extends ConsumerState<MainShell> {
   Widget build(BuildContext context) {
     ref.watch(fcmRegistrationProvider(widget.uid));
     final appUser = ref.watch(appUserProvider).value;
+    final favorites = ref.watch(favoritesProvider).value;
+    if (appUser != null && favorites != null) {
+      final syncedIds = [for (final b in appUser.favoriteSummaries) b.workId];
+      final actualIds = [for (final b in favorites.take(30)) b.workId];
+      final mismatch = appUser.favoriteCount != favorites.length ||
+          syncedIds.length != actualIds.length ||
+          Iterable<int>.generate(syncedIds.length).any((i) => syncedIds[i] != actualIds[i]);
+      if (mismatch) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          ref.read(firestoreServiceProvider).syncFavoriteSummaries(widget.uid, favorites);
+        });
+      }
+    }
     final isAdmin = ref.watch(isAdminProvider);
     final rawIndex = ref.watch(shellTabProvider);
     final p = context.palette;

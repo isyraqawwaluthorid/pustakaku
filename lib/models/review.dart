@@ -6,6 +6,8 @@ final class Review {
     required this.id,
     required this.bookId,
     this.bookTitle,
+    this.bookCoverId,
+    this.bookAuthors = const [],
     required this.uid,
     required this.authorName,
     required this.rating,
@@ -16,6 +18,8 @@ final class Review {
   final String id;
   final String bookId;
   final String? bookTitle;
+  final int? bookCoverId;
+  final List<String> bookAuthors;
   final String uid;
   final String authorName;
   final int rating; // 1..5
@@ -28,6 +32,8 @@ final class Review {
       id: doc.id,
       bookId: d['bookId'] as String? ?? '',
       bookTitle: d['bookTitle'] as String?,
+      bookCoverId: (d['bookCoverId'] as num?)?.toInt(),
+      bookAuthors: (d['bookAuthors'] as List?)?.cast<String>() ?? const [],
       uid: d['uid'] as String? ?? '',
       authorName: d['authorName'] as String? ?? 'Pembaca',
       rating: (d['rating'] as num?)?.toInt() ?? 5,
@@ -39,6 +45,8 @@ final class Review {
   Map<String, dynamic> toMap() => {
         'bookId': bookId,
         if (bookTitle != null && bookTitle!.trim().isNotEmpty) 'bookTitle': bookTitle!.trim(),
+        if (bookCoverId != null) 'bookCoverId': bookCoverId,
+        if (bookAuthors.isNotEmpty) 'bookAuthors': bookAuthors,
         'uid': uid,
         'authorName': authorName,
         'rating': rating,

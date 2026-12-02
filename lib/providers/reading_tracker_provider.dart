@@ -60,14 +60,16 @@ final class ReadingTrackerState {
       );
 }
 
-/// Pelacak waktu membaca nyata (menghitung detik demi detik saat membaca
-/// di [ReaderScreen] atau melalui timer baca di beranda, lalu menyimpannya ke Firestore).
+/// Pelacak stopwatch membaca harian (hanya berjalan saat membaca buku di [ReaderScreen],
+/// berhenti saat buku ditutup, reset setiap berganti hari, dan tersimpan ke Firestore).
 class ReadingTrackerNotifier extends Notifier<ReadingTrackerState> {
   Timer? _timer;
   bool _initializedFromUser = false;
   String? _lastLoadedUid;
-  int _unsavedTicks = 0;
-  int _sessionDepth = 0;
+  DateTime? _sessionStart;
+  int _sessionBaseSeconds = 0;
+  String? _sessionDateKey;
+  int _lastPersistedSeconds = -1;
   DateTime? _externalStart;
 
   @override
@@ -78,7 +80,9 @@ class ReadingTrackerNotifier extends Notifier<ReadingTrackerState> {
     if (user == null) {
       _initializedFromUser = false;
       _lastLoadedUid = null;
-      _sessionDepth = 0;
+      _timer?.cancel();
+      _timer = null;
+      _sessionStart = null;
       return const ReadingTrackerState();
     }
 
@@ -90,6 +94,7 @@ class ReadingTrackerNotifier extends Notifier<ReadingTrackerState> {
         storedDate: user.readingDate,
         storedStreak: user.streakDays,
       );
+      _lastPersistedSeconds = resolved.secondsToday;
       return ReadingTrackerState(
         secondsToday: resolved.secondsToday,
         streakDays: resolved.streakDays,
@@ -114,65 +119,101 @@ class ReadingTrackerNotifier extends Notifier<ReadingTrackerState> {
     return state;
   }
 
-  /// Mulai menghitung durasi membaca setiap detik (otomatis di layar buku/pembaca).
+  /// Mulai stopwatch harian saat buku dibuka untuk dibaca (`ReaderScreen`).
   void startSession({String? sourceLabel}) {
-    _sessionDepth++;
-    if (state.isTracking) return;
-
+    final now = DateTime.now();
+    final todayKey = dateKeyOf(now);
     final user = ref.read(appUserProvider).value;
-    final todayKey = dateKeyOf(DateTime.now());
-    var nextStreak = state.streakDays;
 
-    if (state.secondsToday == 0 && (user?.readingDate != todayKey)) {
+    // Reset otomatis bila berganti hari sejak pembacaan terakhir.
+    final resolved = resolveDailyReading(
+      storedSeconds: state.secondsToday,
+      storedDate: _sessionDateKey ?? user?.readingDate,
+      storedStreak: state.streakDays,
+      now: now,
+    );
+
+    var nextStreak = resolved.streakDays;
+    if (resolved.secondsToday == 0 && (user?.readingDate != todayKey)) {
       nextStreak = nextStreak + 1;
-    } else if (nextStreak == 0 && state.secondsToday > 0) {
+    } else if (nextStreak == 0) {
       nextStreak = 1;
     }
 
+    _sessionDateKey = todayKey;
+    _sessionBaseSeconds = resolved.secondsToday;
+    _sessionStart = now;
+
     state = state.copyWith(
-      isTracking: true,
+      secondsToday: resolved.secondsToday,
       streakDays: nextStreak,
+      isTracking: true,
       activeLabel: sourceLabel,
     );
 
-    _unsavedTicks = 0;
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      final nextSecs = state.secondsToday + 1;
+      final anchor = _sessionStart;
+      if (anchor == null) return;
+      final tickNow = DateTime.now();
+      final tickKey = dateKeyOf(tickNow);
+
+      // Reset otomatis tepat saat melewati tengah malam.
+      if (tickKey != _sessionDateKey) {
+        _sessionDateKey = tickKey;
+        _sessionBaseSeconds = 0;
+        _sessionStart = tickNow;
+        final rolledStreak = state.streakDays + 1;
+        state = state.copyWith(secondsToday: 0, streakDays: rolledStreak);
+        _lastPersistedSeconds = -1;
+        unawaited(_persist());
+        return;
+      }
+
+      final elapsed = tickNow.difference(anchor).inSeconds;
+      final totalSeconds = _sessionBaseSeconds + (elapsed < 0 ? 0 : elapsed);
       final streak = state.streakDays == 0 ? 1 : state.streakDays;
-      state = state.copyWith(secondsToday: nextSecs, streakDays: streak);
-      _unsavedTicks++;
-      if (_unsavedTicks >= 15) {
-        _unsavedTicks = 0;
+      if (totalSeconds != state.secondsToday || streak != state.streakDays) {
+        state = state.copyWith(secondsToday: totalSeconds, streakDays: streak);
+      }
+      if (totalSeconds - _lastPersistedSeconds >= 5) {
         unawaited(_persist());
       }
     });
   }
 
-  /// Hentikan penghitungan dan simpan durasi terkini ke Firestore.
+  /// Hentikan stopwatch harian saat buku ditutup dan simpan durasi ke Firestore.
   Future<void> stopSession({bool force = false}) async {
-    if (!force) {
-      _sessionDepth = (_sessionDepth - 1).clamp(0, 99);
-      if (_sessionDepth > 0) return;
-    }
     _timer?.cancel();
     _timer = null;
-    if (!state.isTracking) return;
+
+    final anchor = _sessionStart;
+    _sessionStart = null;
+    if (!state.isTracking && anchor == null) return;
+
+    var finalSeconds = state.secondsToday;
+    if (anchor != null) {
+      final tickNow = DateTime.now();
+      if (dateKeyOf(tickNow) == _sessionDateKey) {
+        final elapsed = tickNow.difference(anchor).inSeconds;
+        finalSeconds = _sessionBaseSeconds + (elapsed < 0 ? 0 : elapsed);
+      }
+    }
+
     state = ReadingTrackerState(
-      secondsToday: state.secondsToday,
-      streakDays: state.streakDays,
+      secondsToday: finalSeconds,
+      streakDays: state.streakDays == 0 && finalSeconds > 0 ? 1 : state.streakDays,
       isTracking: false,
     );
     await _persist();
   }
 
-  /// Catat waktu keluar ke pembaca eksternal (Open Library / browser) agar durasi
-  /// membaca di luar aplikasi tetap terhitung otomatis saat pengguna kembali.
+  /// Catat waktu keluar ke pembaca eksternal (Open Library / browser).
   void markExternalReadingStart() {
     _externalStart = DateTime.now();
   }
 
-  /// Hitung selisih waktu sejak membuka pembaca eksternal (dibatasi maks 60 menit/sesi).
+  /// Hitung selisih waktu sejak membuka pembaca eksternal (maks 60 menit/sesi).
   void commitExternalReadingIfAny() {
     final started = _externalStart;
     if (started == null) return;
@@ -191,6 +232,7 @@ class ReadingTrackerNotifier extends Notifier<ReadingTrackerState> {
   Future<void> _persist() async {
     final uid = ref.read(authStateProvider).value?.uid;
     if (uid == null) return;
+    _lastPersistedSeconds = state.secondsToday;
     try {
       await ref.read(firestoreServiceProvider).saveReadingProgress(
             uid: uid,

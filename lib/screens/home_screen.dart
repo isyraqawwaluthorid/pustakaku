@@ -507,7 +507,6 @@ class _CategoryTile extends StatelessWidget {
       width: 92,
       child: EditorialCard(
         radius: 22,
-        color: p.paperDeep,
         onTap: onTap,
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
         child: Column(
@@ -667,6 +666,7 @@ class _TrendingHome extends ConsumerWidget {
     final reading = ref.watch(readingTrackerProvider);
     final curatedHome = ref.watch(curatedHomeProvider).value;
     final pinnedAnnouncements = ref.watch(pinnedAnnouncementsProvider);
+    final latestFreeProgress = ref.watch(latestFreeBookProgressProvider);
 
     return trending.when(
       loading: () => const HomeSkeleton(),
@@ -692,9 +692,28 @@ class _TrendingHome extends ConsumerWidget {
             RecommendationEngine.pickFeaturedStory(books, favorites).book;
         final curatorNote = curatedHome?.featuredBook != null ? curatedHome?.featuredNote : null;
 
-        final continueBook = favorites.isNotEmpty
-            ? favorites.first
-            : books.firstWhere((b) => b.workId != heroBook.workId, orElse: () => books.first);
+        // Lanjutkan Membaca hanya menampilkan buku gratis yang bisa diakses langsung.
+        final freeCandidates = [
+          for (final b in favorites)
+            if (b.ebookAccess == EbookAccess.public) b,
+          for (final b in books)
+            if (b.ebookAccess == EbookAccess.public && b.workId != heroBook.workId) b,
+        ];
+        final Book? continueBook = latestFreeProgress != null
+            ? freeCandidates.firstWhere(
+                (b) => b.workId == latestFreeProgress.workId,
+                orElse: latestFreeProgress.toBook,
+              )
+            : (freeCandidates.isNotEmpty ? freeCandidates.first : null);
+        final continuePercent =
+            latestFreeProgress?.normalizedProgress ?? 0.0;
+        final continueSubtitle = latestFreeProgress != null
+            ? s.lastReadPageSummary(
+                latestFreeProgress.currentPage,
+                latestFreeProgress.totalPages,
+                latestFreeProgress.percentInt,
+              )
+            : s.notStartedReading;
 
         // Pilihan Editor dari admin didahulukan di Pilihan untukmu, sisanya dari tren.
         final editorPicks = curatedHome?.editorPicks ?? const <Book>[];
@@ -778,16 +797,17 @@ class _TrendingHome extends ConsumerWidget {
                         ),
                         const SizedBox(height: 18),
 
-                        // 3. Lanjutkan Membaca + Target Hari Ini (disembunyikan untuk Admin)
-                        Padding(
-                          padding: EdgeInsets.fromLTRB(20, 0, 20, isAdmin ? 22 : 12),
-                          child: ContinueReadingCard(
-                            book: continueBook,
-                            progressPercent: 0.68,
-                            timeLeft: s.sampleChapterLeft,
-                            onTap: () => onOpen(continueBook, heroTag: 'continue'),
+                        // 3. Lanjutkan Membaca (buku gratis) + Target Hari Ini (disembunyikan untuk Admin)
+                        if (continueBook != null)
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(20, 0, 20, isAdmin ? 22 : 12),
+                            child: ContinueReadingCard(
+                              book: continueBook,
+                              progressPercent: continuePercent,
+                              timeLeft: continueSubtitle,
+                              onTap: () => onOpen(continueBook, heroTag: 'continue'),
+                            ),
                           ),
-                        ),
                         if (!isAdmin)
                           Padding(
                             padding: const EdgeInsets.fromLTRB(20, 0, 20, 22),

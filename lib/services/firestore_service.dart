@@ -5,11 +5,13 @@ import '../models/announcement.dart';
 import '../models/app_user.dart';
 import '../models/book.dart';
 import '../models/curated_home.dart';
+import '../models/reading_progress.dart';
 import '../models/review.dart';
 
 /// Dokumen khusus di `announcements` untuk menyimpan kurasi beranda oleh admin
 /// sehingga tetap mengikuti Firestore Security Rules `announcements` yang aktif.
-const _curatedDocId = '__curated_home__';
+/// Catatan: Firestore melarang ID dokumen dengan pola `__nama__` (reserved).
+const _curatedDocId = 'curated_home_config';
 
 /// Semua akses Cloud Firestore dikumpulkan di satu tempat.
 final class FirestoreService {
@@ -85,6 +87,21 @@ final class FirestoreService {
         'streakDays': streakDays,
       }, SetOptions(merge: true));
 
+  /// Simpan progres aktivitas membaca terakhir per buku gratis (`EbookAccess.public`).
+  Future<void> saveFreeBookProgress(String uid, FreeBookProgress progress) =>
+      _db.collection('users').doc(uid).set({
+        'freeBookProgress': {progress.workId: progress.toMap()},
+      }, SetOptions(merge: true));
+
+  /// Sinkronkan daftar buku favorit ke ringkasan dokumen pengguna untuk statistik Admin.
+  Future<void> syncFavoriteSummaries(String uid, List<Book> books) =>
+      _db.collection('users').doc(uid).set({
+        'favoriteSummaries': [
+          for (final b in books.take(30)) b.toMap(),
+        ],
+        'favoriteCount': books.length,
+      }, SetOptions(merge: true));
+
   // ---------- Favorites ----------
 
   CollectionReference<Map<String, dynamic>> _favs(String uid) =>
@@ -109,12 +126,9 @@ final class FirestoreService {
           }
           // Sinkronkan ringkasan buku tersimpan ke dokumen pengguna agar Panel Admin
           // dapat menghitung statistik buku populer komunitas tanpa melanggar rules.
-          final allFavs = await _favs(uid).orderBy('savedAt', descending: true).limit(20).get();
-          await _db.collection('users').doc(uid).set({
-            'favoriteSummaries': [
-              for (final doc in allFavs.docs) Book.fromMap(doc.data()).toMap(),
-            ],
-          }, SetOptions(merge: true));
+          final allFavs = await _favs(uid).orderBy('savedAt', descending: true).get();
+          final favBooks = [for (final doc in allFavs.docs) Book.fromMap(doc.data())];
+          await syncFavoriteSummaries(uid, favBooks);
         },
         onError: _message,
       );
@@ -155,7 +169,10 @@ final class FirestoreService {
       .snapshots()
       .map(
         (s) => s.docs
-            .where((d) => d.id != _curatedDocId && d.data()['kind'] != 'curated')
+            .where((d) =>
+                d.id != _curatedDocId &&
+                d.id != '__curated_home__' &&
+                d.data()['kind'] != 'curated')
             .map(Announcement.fromDoc)
             .toList(),
       );
