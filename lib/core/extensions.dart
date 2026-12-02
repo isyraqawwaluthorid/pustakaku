@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import 'l10n.dart';
 import 'theme.dart';
 
 /// Advanced Dart: extension methods menambah fungsi ke tipe yang sudah ada
@@ -26,16 +27,21 @@ extension StringX on String {
 extension DateTimeX on DateTime {
   String get formatted => DateFormat('d MMM yyyy, HH:mm', 'id_ID').format(this);
 
-  /// "baru saja", "5 menit lalu", "2 hari lalu", dst.
-  String get timeAgo {
+  String formattedFor(AppLanguage lang) =>
+      DateFormat('d MMM yyyy, HH:mm', lang.isEnglish ? 'en_US' : 'id_ID').format(this);
+
+  /// "baru saja" / "just now", "5 menit lalu" / "5 min ago", dst.
+  String get timeAgo => timeAgoFor(AppLanguage.id);
+
+  String timeAgoFor(AppLanguage lang) {
+    final s = AppStrings.forLang(lang);
     final diff = DateTime.now().difference(this);
-    // Pattern matching dengan guard clause (`when`).
     return switch (diff) {
-      Duration(inSeconds: final s) when s < 60 => 'baru saja',
-      Duration(inMinutes: final m) when m < 60 => '$m menit lalu',
-      Duration(inHours: final h) when h < 24 => '$h jam lalu',
-      Duration(inDays: final d) when d < 7 => '$d hari lalu',
-      _ => formatted,
+      Duration(inSeconds: final sec) when sec < 60 => s.justNow,
+      Duration(inMinutes: final m) when m < 60 => s.minutesAgo(m),
+      Duration(inHours: final h) when h < 24 => s.hoursAgo(h),
+      Duration(inDays: final d) when d < 7 => s.daysAgo(d),
+      _ => formattedFor(lang),
     };
   }
 }
@@ -61,6 +67,9 @@ extension BuildContextX on BuildContext {
   ThemeData get theme => Theme.of(this);
   ColorScheme get colors => theme.colorScheme;
   TextTheme get text => theme.textTheme;
+
+  /// Kamus terjemahan sesuai bahasa aktif (Indonesia / English).
+  AppStrings get s => AppStrings.of(this);
 
   /// Token warna tambahan (kertas, kuningan, garis, palet sampul).
   AppPalette get palette => theme.extension<AppPalette>() ?? AppPalette.light;

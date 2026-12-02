@@ -28,8 +28,12 @@ class EmptyState extends StatelessWidget {
             Container(
               width: 88,
               height: 88,
-              decoration: BoxDecoration(color: p.accentSoft, shape: BoxShape.circle),
-              child: Icon(icon, size: 40, color: p.accent),
+              decoration: BoxDecoration(
+                color: p.primarySoft,
+                shape: BoxShape.circle,
+                border: Border.all(color: p.line),
+              ),
+              child: Icon(icon, size: 40, color: p.primary),
             ),
             const SizedBox(height: 20),
             Text(title, style: context.text.titleLarge, textAlign: TextAlign.center),

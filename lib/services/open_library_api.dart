@@ -85,6 +85,36 @@ final class OpenLibraryApi with LoggerMixin {
     return _get(uri, BookDetail.fromJson);
   }
 
+  /// Ambil metadata lengkap sebuah karya (judul, penulis, sampul, status baca) dari `workId`.
+  Future<Result<Book?>> fetchWorkBook(String workId) async {
+    final searchUri = Uri.https(_host, '/search.json', {
+      'q': 'key:/works/$workId',
+      'fields': _fields,
+      'limit': '1',
+    });
+    final searchRes = await _get(searchUri, (json) {
+      final docs = (json['docs'] as List? ?? const []).cast<Json>();
+      return docs.isEmpty ? null : Book.fromJson(docs.first);
+    });
+    if (searchRes case Success(data: final Book found)) {
+      return Result.success(found);
+    }
+
+    // Fallback ke endpoint /works/{id}.json bila /search.json tidak mengembalikan hasil.
+    final detailRes = await detail(workId);
+    return detailRes.map(
+      (d) => d.title.trim().isEmpty
+          ? null
+          : Book(
+              workId: workId,
+              title: d.title,
+              authors: const [],
+              coverId: d.coverIds.isEmpty ? null : d.coverIds.first,
+              subjects: d.subjects,
+            ),
+    );
+  }
+
   /// Status baca satu karya (gratis, pinjam, atau belum tersedia).
   Future<Result<ReadingInfo>> readingInfo(String workId) {
     final uri = Uri.https(_host, '/search.json', {

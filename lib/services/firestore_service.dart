@@ -4,17 +4,16 @@ import '../core/result.dart';
 import '../models/announcement.dart';
 import '../models/app_user.dart';
 import '../models/book.dart';
+import '../models/curated_home.dart';
+import '../models/reading_progress.dart';
 import '../models/review.dart';
 
+/// Dokumen khusus di `announcements` untuk menyimpan kurasi beranda oleh admin
+/// sehingga tetap mengikuti Firestore Security Rules `announcements` yang aktif.
+/// Catatan: Firestore melarang ID dokumen dengan pola `__nama__` (reserved).
+const _curatedDocId = 'curated_home_config';
+
 /// Semua akses Cloud Firestore dikumpulkan di satu tempat.
-///
-/// Struktur koleksi:
-/// ```
-/// users/{uid}                       -> AppUser (role: user|admin, fcmToken)
-/// users/{uid}/favorites/{workId}    -> Book.toMap()
-/// reviews/{id}                      -> Review
-/// announcements/{id}                -> Announcement
-/// ```
 final class FirestoreService {
   FirestoreService({FirebaseFirestore? db})
       : _db = db ?? FirebaseFirestore.instance;
@@ -51,6 +50,58 @@ final class FirestoreService {
         onError: _message,
       );
 
+  /// Admin menangguhkan atau mengaktifkan kembali akun pengguna.
+  Future<Result<void>> setSuspended(String uid, bool suspended) => guard(
+        () => _db
+            .collection('users')
+            .doc(uid)
+            .set({'isSuspended': suspended}, SetOptions(merge: true)),
+        onError: _message,
+      );
+
+  /// Target baca harian pengguna (dalam menit).
+  Future<Result<void>> setDailyGoal(String uid, int minutes) => guard(
+        () => _db
+            .collection('users')
+            .doc(uid)
+            .set({'dailyGoalMinutes': minutes}, SetOptions(merge: true)),
+        onError: _message,
+      );
+
+  /// Bahasa pilihan pengguna (`id` | `en`).
+  Future<void> setLanguage(String uid, String languageCode) => _db
+      .collection('users')
+      .doc(uid)
+      .set({'languageCode': languageCode}, SetOptions(merge: true));
+
+  /// Simpan progres durasi membaca hari ini & streak ke profil pengguna.
+  Future<void> saveReadingProgress({
+    required String uid,
+    required int readingSecondsToday,
+    required String readingDate,
+    required int streakDays,
+  }) =>
+      _db.collection('users').doc(uid).set({
+        'readingSecondsToday': readingSecondsToday,
+        'readingDate': readingDate,
+        'streakDays': streakDays,
+      }, SetOptions(merge: true));
+
+  /// Simpan progres aktivitas membaca terakhir per buku gratis (`EbookAccess.public`).
+  Future<void> saveFreeBookProgress(String uid, FreeBookProgress progress) =>
+      _db.collection('users').doc(uid).set({
+        'freeBookProgress': {progress.workId: progress.toMap()},
+      }, SetOptions(merge: true));
+
+  /// Sinkronkan daftar buku favorit ke ringkasan dokumen pengguna untuk statistik Admin.
+  Future<void> syncFavoriteSummaries(String uid, List<Book> books) =>
+      _db.collection('users').doc(uid).set({
+        'favoriteSummaries': [
+          for (final b in books.take(30)) b.toMap(),
+        ],
+        'favoriteCount': books.length,
+      }, SetOptions(merge: true));
+
   // ---------- Favorites ----------
 
   CollectionReference<Map<String, dynamic>> _favs(String uid) =>
@@ -73,6 +124,11 @@ final class FirestoreService {
               'savedAt': FieldValue.serverTimestamp(),
             });
           }
+          // Sinkronkan ringkasan buku tersimpan ke dokumen pengguna agar Panel Admin
+          // dapat menghitung statistik buku populer komunitas tanpa melanggar rules.
+          final allFavs = await _favs(uid).orderBy('savedAt', descending: true).get();
+          final favBooks = [for (final doc in allFavs.docs) Book.fromMap(doc.data())];
+          await syncFavoriteSummaries(uid, favBooks);
         },
         onError: _message,
       );
@@ -86,17 +142,11 @@ final class FirestoreService {
       .snapshots()
       .map((s) => s.docs.map(Review.fromDoc).toList());
 
-  /// Ulasan milik satu pengguna (untuk profil minat rekomendasi).
-  Future<List<Review>> myReviews(String uid) async {
-    final s = await _db.collection('reviews').where('uid', isEqualTo: uid).limit(100).get();
-    return s.docs.map(Review.fromDoc).toList();
-  }
-
-  /// Ulasan terbaru dari semua pengguna (rating komunitas dan statistik admin).
-  Stream<List<Review>> watchRecentReviews({int limit = 300}) => _db
+  /// Seluruh ulasan terbaru untuk moderasi admin & statistik buku.
+  Stream<List<Review>> watchAllReviews() => _db
       .collection('reviews')
       .orderBy('createdAt', descending: true)
-      .limit(limit)
+      .limit(80)
       .snapshots()
       .map((s) => s.docs.map(Review.fromDoc).toList());
 
@@ -110,19 +160,29 @@ final class FirestoreService {
         onError: _message,
       );
 
-  // ---------- Announcements ----------
+  // ---------- Announcements & Curated Home ----------
 
   Stream<List<Announcement>> watchAnnouncements() => _db
       .collection('announcements')
       .orderBy('createdAt', descending: true)
       .limit(50)
       .snapshots()
-      .map((s) => s.docs.map(Announcement.fromDoc).toList());
+      .map(
+        (s) => s.docs
+            .where((d) =>
+                d.id != _curatedDocId &&
+                d.id != '__curated_home__' &&
+                d.data()['kind'] != 'curated')
+            .map(Announcement.fromDoc)
+            .toList(),
+      );
 
   Future<Result<void>> addAnnouncement({
     required String title,
     required String body,
     required AppUser author,
+    bool isPinned = false,
+    String category = 'Info',
   }) =>
       guard(
         () => _db.collection('announcements').add({
@@ -130,13 +190,34 @@ final class FirestoreService {
           'body': body.trim(),
           'authorName': author.displayName,
           'authorUid': author.uid,
+          'isPinned': isPinned,
+          'category': category,
           'createdAt': FieldValue.serverTimestamp(),
         }),
         onError: _message,
       );
 
+  Future<Result<void>> toggleAnnouncementPin(String id, bool isPinned) => guard(
+        () => _db.collection('announcements').doc(id).update({'isPinned': isPinned}),
+        onError: _message,
+      );
+
   Future<Result<void>> deleteAnnouncement(String id) => guard(
         () => _db.collection('announcements').doc(id).delete(),
+        onError: _message,
+      );
+
+  Stream<CuratedHome> watchCuratedHome() => _db
+      .collection('announcements')
+      .doc(_curatedDocId)
+      .snapshots()
+      .map((doc) => doc.exists ? CuratedHome.fromMap(doc.data()) : CuratedHome.empty);
+
+  Future<Result<void>> saveCuratedHome(CuratedHome curated) => guard(
+        () => _db.collection('announcements').doc(_curatedDocId).set({
+          ...curated.toMap(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        }),
         onError: _message,
       );
 

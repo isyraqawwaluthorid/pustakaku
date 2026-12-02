@@ -76,6 +76,9 @@ final class Book implements Comparable<Book> {
   String get authorLabel =>
       authors.isEmpty ? 'Penulis tidak diketahui' : authors.take(2).join(', ');
 
+  String authorLabelFor(String fallbackUnknown) =>
+      authors.isEmpty ? fallbackUnknown : authors.take(2).join(', ');
+
   /// Status baca dari Open Library, dipakai halaman detail.
   ReadingInfo get reading => (access: ebookAccess, iaId: iaId);
 

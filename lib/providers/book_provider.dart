@@ -155,3 +155,12 @@ final readingInfoProvider =
   final result = await ref.watch(openLibraryApiProvider).readingInfo(workId);
   return result.getOrThrow();
 });
+
+/// Mengambil metadata lengkap sebuah buku dari `workId` (untuk Statistik & Ulasan Admin).
+final workBookProvider = FutureProvider.family<Book?, String>((ref, workId) async {
+  final result = await ref.watch(openLibraryApiProvider).fetchWorkBook(workId);
+  return switch (result) {
+    Success(:final data) => data,
+    Failure() => null,
+  };
+});

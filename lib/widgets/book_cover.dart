@@ -49,7 +49,7 @@ class BookCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(width >= 100 ? 8 : 5);
+    final radius = BorderRadius.circular(width >= 95 ? 12 : 8);
     final fallback = _FallbackCover(title: title, author: author, width: width, height: height);
 
     Widget child = Container(
@@ -60,9 +60,9 @@ class BookCover extends StatelessWidget {
         boxShadow: elevated
             ? [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.18),
-                  blurRadius: width >= 100 ? 26 : 12,
-                  offset: Offset(0, width >= 100 ? 14 : 6),
+                  color: const Color(0xFF2B1B1E).withValues(alpha: 0.14),
+                  blurRadius: width >= 95 ? 18 : 10,
+                  offset: Offset(0, width >= 95 ? 8 : 4),
                 ),
               ]
             : null,

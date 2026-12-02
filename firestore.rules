@@ -24,11 +24,12 @@ service cloud.firestore {
       // Pengguna membaca profilnya sendiri; admin membaca semua (Panel Admin).
       allow read: if isOwner(uid) || isAdmin();
       // Saat registrasi, role wajib 'user' (tidak bisa mendaftar sebagai admin).
-      allow create: if isOwner(uid) && request.resource.data.role == 'user';
-      // Pengguna boleh mengubah profilnya sendiri TANPA menyentuh role;
-      // hanya admin yang boleh mengubah role.
+      allow create: if isOwner(uid) && request.resource.data.role == 'user'
+        && request.resource.data.get('isSuspended', false) == false;
+      // Pengguna boleh mengubah profilnya sendiri (target baca, streak, bahasa, progres)
+      // TANPA menyentuh role dan status suspend; keduanya hanya boleh diubah admin.
       allow update: if (isOwner(uid)
-                        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role']))
+                        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'isSuspended']))
                     || isAdmin();
       allow delete: if isAdmin();
 
